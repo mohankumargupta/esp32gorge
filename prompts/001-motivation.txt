@@ -56,7 +56,13 @@ be src/app.rs, which will be rust code.
    creates starter no_std rust projects.
    you can see it outputs in reference-material/001-motivation/esp-generate
    
-4) 
+4) i would like a file called VOCABULARY.md that 
+   contains all the terms and jargons and
+   agreed names for things.
+
+5) currently in the gardening phase of codebase.
+   laying out good principles, architecture invariants,
+   defining what properties I expect from esp32gorge.
 
 
 
