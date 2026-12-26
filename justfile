@@ -1,4 +1,5 @@
 export BLOOD_CPU := "generic"
+set no-cd
 
 default:
     @just --list
@@ -6,6 +7,10 @@ default:
 check:
     blood check
 
+run:
+    blood run
+
+#[no_cd]
 test:
     blood test
 

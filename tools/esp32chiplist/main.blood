@@ -1,0 +1,116 @@
+namespace esp32chiplist
+
+const METADATA_URL: str = "https://raw.githubusercontent.com/esp-rs/esp-hal/refs/heads/main/esp-metadata-generated/Cargo.toml"
+const OUT_DIR: str = "out"
+const OUT_PATH: str = "out/chips.blood"
+
+/// Downloads the generated Cargo.toml from esp-hal.
+pub fn fetch_metadata() -> str needs { http.Client } fails { http.ClientError } {
+    let req = http.ClientRequest.get(METADATA_URL)
+        .with_timeout(http.ClientTimeout { total_ms: 15_000 })
+        .with_max_response_bytes(1024 * 1024)
+    http.Client.execute(req)?.filter_status_ok()?.text()?
+}
+
+/// Extracts feature names in the `[features]` table that start with `esp32`.
+pub fn esp32_chips(cargo_toml: str) -> Vec<str> {
+    let chips: Vec<str> = []
+    let in_features = false
+    for line in cargo_toml.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") {
+            continue
+        }
+        if trimmed.starts_with("[") {
+            in_features = trimmed == "[features]"
+            continue
+        }
+        if in_features {
+            let parts = trimmed.split("=")
+            if parts.len() > 0 {
+                let name = parts[0].trim()
+                if name.starts_with("esp32") {
+                    chips.push(name)
+                }
+            }
+        }
+    }
+    chips.sort()
+    chips
+}
+
+/// Quotes a chip name as a Blood string literal.
+fn quote_chip(name: str) -> str {
+    let escaped = name.replace("\\", "\\\\").replace("\"", "\\\"")
+    "\"${escaped}\""
+}
+
+/// Renders the chip list as a Blood source file defining `CHIPS`.
+pub fn chips_source(chips: [str]) -> str {
+    let quoted: Vec<str> = []
+    for chip in chips {
+        quoted.push(quote_chip(chip))
+    }
+    let src: str = "namespace esp32gorge\n\npub const CHIPS: [str; "
+    std.text.push_u64(mut src, chips.len())
+    src.push("] = [")
+    src.push(std.text.join(quoted, ", "))
+    src.push("]\n")
+    src
+}
+
+/// Writes the generated Blood file to out/chips.blood.
+pub fn write_chips_file(chips: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(OUT_DIR)?
+    std.sys.write_text(OUT_PATH, chips_source(chips))?
+}
+
+pub fn main() fails { http.ClientError, std.sys.IoError } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } {
+        let chips = esp32_chips(fetch_metadata()?)
+        write_chips_file(chips)?
+    }
+}
+
+const SAMPLE_TOML: str = r#"[package]
+name = "esp-metadata-generated"
+
+[features]
+build-script = ["dep:somni-template"]
+_device-selected = []
+esp32 = ["_device-selected"]
+esp32c3 = ["_device-selected"]
+esp32s3 = ["_device-selected"]
+not-a-chip = []
+"#
+
+test "extracts esp32 features from the features table" {
+    let chips = esp32_chips(SAMPLE_TOML)
+    assert chips == ["esp32", "esp32c3", "esp32s3"]
+}
+
+test "fetches metadata over HTTP and extracts chips" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on(http.Method.Get, http.StubMatch.Url { url: METADATA_URL }, 200, SAMPLE_TOML)
+        let chips = esp32_chips(fetch_metadata()?)
+        assert chips == ["esp32", "esp32c3", "esp32s3"]
+    }
+}
+
+const EXPECTED_SOURCE: str = r#"namespace esp32chiplist
+
+pub const CHIPS: [str; 3] = ["esp32", "esp32c3", "esp32s3"]
+"#
+
+test "renders chips as a Blood const file" {
+    let chips = esp32_chips(SAMPLE_TOML)
+    assert chips_source(chips) == EXPECTED_SOURCE
+}
+
+test "writes out/chips.blood" {
+    provide { std.sys.MemFs() } {
+        let chips = esp32_chips(SAMPLE_TOML)
+        write_chips_file(chips)?
+        assert std.sys.Fs.read_text(OUT_PATH)? == EXPECTED_SOURCE
+    }
+}
