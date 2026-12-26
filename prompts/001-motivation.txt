@@ -1,0 +1,64 @@
+# purpose of esp32gorge
+
+take ideas from esphome but built on top of rust(no_std esphal)
+ecosystem instead of c/c++/platformio/esp-idf/arduino
+
+esp32gorge will be similar to esphome cli, although one departure
+would be that i want pre-built examples
+so user dont have to start with blank slate
+(in fact i wouldnt mind if there was a 
+pizza-with-the-lot or kitchensink option
+which u see with config file in linux
+where all options are displayed so u can grep easily
+)
+
+
+
+
+
+my tastes
+
+- I enjoy esphome for esp32 devices.
+- i like some aspects of esphome yaml files,
+  the primary way of describing which
+  esp32 to use, which sensors to use,
+  and how they are put together
+- i like it can be extended with external components
+
+want i dont like
+
+- esphome yaml should contain no code,
+  no automations, scripts, intervals .
+  Code should be in code files.
+
+- generates c/c++/platformio/esp-idf/arduino
+  instead of rust, no_std,embedded_hal 1.0, embedded_hal_async 1.0, esphal
+- the bridge between yaml and code.
+  there may be an opportunity to improve the bridge.
+
+# decisions i have already made
+
+1)
+
+new format <project>.espf.txt instead of esphome yaml
+
+this is described in reference-material/001-motivation/espf-format.md
+
+2) 
+
+alongside <project>.espf.txt, there will also
+be src/app.rs, which will be rust code.
+
+2) i can provide some input/output for hello world 
+   and blink examples from <project>.espf.txt and src/app.rs
+   to generated rust esp32 code
+
+3) there is a tool called esp-generate from espressif that
+   which creates starter projects.
+   you can see it outputs in reference-material/001-motivation/esp-generate
+   
+
+4) 
+
+
+
