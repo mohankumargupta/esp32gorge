@@ -2,6 +2,9 @@ namespace esp32chiplist
 
 const METADATA_URL: str = "https://raw.githubusercontent.com/esp-rs/esp-hal/refs/heads/main/esp-metadata-generated/Cargo.toml"
 const SOC_TOML_BASE: str = "https://raw.githubusercontent.com/esp-rs/esp-hal/refs/heads/main/esp-metadata/devices"
+const OUT_DIR: str = "out"
+const CHIPS_PATH: str = "out/chips.blood"
+const CHIPS_NAMESPACE: str = "esp32chiplist.chips"
 
 /// Device information read from the `[device]` section of a chip's `soc.toml`.
 @derive(std.Eq, std.Show)
@@ -80,13 +83,72 @@ pub fn processChips(chips: [str]) -> Vec<ChipSpec> needs { http.Client } fails {
     specs
 }
 
+/// Quotes a string as a Blood string literal.
+fn quote(s: str) -> str {
+    let out: str = "\""
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        let esc = if b == 0x5Cu8 {
+            "\\\\"
+        } else if b == 0x22u8 {
+            "\\\""
+        } else if b == 0x0Au8 {
+            "\\n"
+        } else if b == 0x0Du8 {
+            "\\r"
+        } else if b == 0x09u8 {
+            "\\t"
+        } else {
+            ""
+        }
+        if !esc.is_empty() {
+            out.push(s[start..i])
+            out.push(esc)
+            start = i + 1
+        }
+        i += 1
+    }
+    out.push(s[start..])
+    out.push("\"")
+    out
+}
+
+/// Renders a standalone Blood data file with `CHIPS` and `CHIP_SPECS`.
+pub fn render_chips_blood(chips: [str], specs: [ChipSpec]) -> str {
+    let out: str = "namespace ${CHIPS_NAMESPACE}\n\n"
+    out.push("@derive(std.Eq, std.Show)\n")
+    out.push("pub struct ChipSpec {\n")
+    out.push("    pub name: str,\n")
+    out.push("    pub arch: str,\n")
+    out.push("    pub target: str,\n")
+    out.push("}\n\n")
+    out.push("pub const CHIPS: Vec<str> = [\n")
+    for chip in chips {
+        out.push("    ${quote(chip)},\n")
+    }
+    out.push("]\n\n")
+    out.push("pub const CHIP_SPECS: Vec<ChipSpec> = [\n")
+    for spec in specs {
+        out.push("    ChipSpec { name: ${quote(spec.name)}, arch: ${quote(spec.arch)}, target: ${quote(spec.target)} },\n")
+    }
+    out.push("]\n")
+    out
+}
+
+/// Writes the generated Blood data file to `out/chips.blood`.
+pub fn write_chips_blood(chips: [str], specs: [ChipSpec]) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(OUT_DIR)?
+    std.sys.write_text(CHIPS_PATH, render_chips_blood(chips, specs))?
+    CHIPS_PATH
+}
+
 pub fn main() fails { http.ClientError, toml.Error, ChipSpecError, std.sys.IoError } {
     provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } {
         let chips = esp32_chips(fetch_metadata()?)
         let specs = processChips(chips)?
-        for spec in specs {
-            std.sys.Stdio.write_out("${spec.name} ${spec.arch} ${spec.target}\n")?
-        }
+        let _ = write_chips_blood(chips, specs)?
     }
 }
 
@@ -158,5 +220,51 @@ test "fetches and parses soc.toml for each chip" {
             ChipSpec { name: "esp32", arch: "xtensa", target: "xtensa-esp32-none-elf" },
             ChipSpec { name: "esp32c3", arch: "riscv", target: "riscv32imc-unknown-none-elf" },
         ]
+    }
+}
+
+test "quotes strings for blood literals" {
+    assert quote("esp32") == "\"esp32\""
+    assert quote("a\"b\\c\n") == "\"a\\\"b\\\\c\\n\""
+    assert quote("café") == "\"café\""
+}
+
+test "renders CHIPS and CHIP_SPECS as a blood file" {
+    let specs = [
+        ChipSpec { name: "esp32", arch: "xtensa", target: "xtensa-esp32-none-elf" },
+        ChipSpec { name: "esp32c3", arch: "riscv", target: "riscv32imc-unknown-none-elf" },
+    ]
+    let rendered = render_chips_blood(["esp32", "esp32c3"], specs)
+    let expected: str = r#"namespace esp32chiplist.chips
+
+@derive(std.Eq, std.Show)
+pub struct ChipSpec {
+    pub name: str,
+    pub arch: str,
+    pub target: str,
+}
+
+pub const CHIPS: Vec<str> = [
+    "esp32",
+    "esp32c3",
+]
+
+pub const CHIP_SPECS: Vec<ChipSpec> = [
+    ChipSpec { name: "esp32", arch: "xtensa", target: "xtensa-esp32-none-elf" },
+    ChipSpec { name: "esp32c3", arch: "riscv", target: "riscv32imc-unknown-none-elf" },
+]
+"#
+    assert rendered == expected
+}
+
+test "writes out/chips.blood" {
+    provide { std.sys.MemFs() } {
+        let specs = [
+            ChipSpec { name: "esp32", arch: "xtensa", target: "xtensa-esp32-none-elf" },
+            ChipSpec { name: "esp32c3", arch: "riscv", target: "riscv32imc-unknown-none-elf" },
+        ]
+        assert write_chips_blood(["esp32", "esp32c3"], specs)? == CHIPS_PATH
+        let written = std.sys.Fs.read_text(CHIPS_PATH)?
+        assert written == render_chips_blood(["esp32", "esp32c3"], specs)
     }
 }
