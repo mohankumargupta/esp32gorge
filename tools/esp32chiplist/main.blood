@@ -1,8 +1,21 @@
 namespace esp32chiplist
 
 const METADATA_URL: str = "https://raw.githubusercontent.com/esp-rs/esp-hal/refs/heads/main/esp-metadata-generated/Cargo.toml"
-const OUT_DIR: str = "out"
-const OUT_PATH: str = "out/chips.blood"
+const SOC_TOML_BASE: str = "https://raw.githubusercontent.com/esp-rs/esp-hal/refs/heads/main/esp-metadata/devices"
+
+/// Device information read from the `[device]` section of a chip's `soc.toml`.
+@derive(std.Eq, std.Show)
+pub struct ChipSpec {
+    pub name: str,
+    pub arch: str,
+    pub target: str,
+}
+
+@derive(std.Eq, std.Show)
+pub enum ChipSpecError {
+    MissingDevice,
+    MissingField { field: str },
+}
 
 /// Downloads the generated Cargo.toml from esp-hal.
 pub fn fetch_metadata() -> str needs { http.Client } fails { http.ClientError } {
@@ -10,6 +23,25 @@ pub fn fetch_metadata() -> str needs { http.Client } fails { http.ClientError } 
         .with_timeout(http.ClientTimeout { total_ms: 15_000 })
         .with_max_response_bytes(1024 * 1024)
     http.Client.execute(req)?.filter_status_ok()?.text()?
+}
+
+/// Downloads `soc.toml` for a single chip from esp-metadata.
+pub fn fetch_soc_toml(chip: str) -> str needs { http.Client } fails { http.ClientError } {
+    let url = "${SOC_TOML_BASE}/${chip}/soc.toml"
+    let req = http.ClientRequest.get(url)
+        .with_timeout(http.ClientTimeout { total_ms: 15_000 })
+        .with_max_response_bytes(1024 * 1024)
+    http.Client.execute(req)?.filter_status_ok()?.text()?
+}
+
+/// Reads `name`, `arch` and `target` from the `[device]` section of `soc.toml`.
+pub fn parse_chip_spec(soc_toml: str) -> ChipSpec fails { toml.Error, ChipSpecError } {
+    let doc = toml.parse(soc_toml)?
+    let Option.Some(device) = doc.get_table("device") else { fail ChipSpecError.MissingDevice }
+    let Option.Some(name) = device.get_str("name") else { fail ChipSpecError.MissingField { field: "name" } }
+    let Option.Some(arch) = device.get_str("arch") else { fail ChipSpecError.MissingField { field: "arch" } }
+    let Option.Some(target) = device.get_str("target") else { fail ChipSpecError.MissingField { field: "target" } }
+    ChipSpec { name, arch, target }
 }
 
 /// Extracts feature names in the `[features]` table that start with `esp32`.
@@ -39,36 +71,22 @@ pub fn esp32_chips(cargo_toml: str) -> Vec<str> {
     chips
 }
 
-/// Quotes a chip name as a Blood string literal.
-fn quote_chip(name: str) -> str {
-    let escaped = name.replace("\\", "\\\\").replace("\"", "\\\"")
-    "\"${escaped}\""
-}
-
-/// Renders the chip list as a Blood source file defining `CHIPS`.
-pub fn chips_source(chips: [str]) -> str {
-    let quoted: Vec<str> = []
+/// Fetches `soc.toml` for each chip and parses it into a `ChipSpec`.
+pub fn processChips(chips: [str]) -> Vec<ChipSpec> needs { http.Client } fails { http.ClientError, toml.Error, ChipSpecError } {
+    let specs: Vec<ChipSpec> = []
     for chip in chips {
-        quoted.push(quote_chip(chip))
+        specs.push(parse_chip_spec(fetch_soc_toml(chip)?)?)
     }
-    let src: str = "namespace esp32gorge\n\npub const CHIPS: [str; "
-    std.text.push_u64(mut src, chips.len())
-    src.push("] = [")
-    src.push(std.text.join(quoted, ", "))
-    src.push("]\n")
-    src
+    specs
 }
 
-/// Writes the generated Blood file to out/chips.blood.
-pub fn write_chips_file(chips: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all(OUT_DIR)?
-    std.sys.write_text(OUT_PATH, chips_source(chips))?
-}
-
-pub fn main() fails { http.ClientError, std.sys.IoError } {
+pub fn main() fails { http.ClientError, toml.Error, ChipSpecError, std.sys.IoError } {
     provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } {
         let chips = esp32_chips(fetch_metadata()?)
-        write_chips_file(chips)?
+        let specs = processChips(chips)?
+        for spec in specs {
+            std.sys.Stdio.write_out("${spec.name} ${spec.arch} ${spec.target}\n")?
+        }
     }
 }
 
@@ -84,6 +102,23 @@ esp32s3 = ["_device-selected"]
 not-a-chip = []
 "#
 
+const SAMPLE_ESP32_SOC: str = r#"[device]
+name = "esp32"
+arch = "xtensa"
+target = "xtensa-esp32-none-elf"
+cores = 2
+
+[device.soc]
+cpu_has_csr_pc = true
+"#
+
+const SAMPLE_ESP32C3_SOC: str = r#"[device]
+name = "esp32c3"
+arch = "riscv"
+target = "riscv32imc-unknown-none-elf"
+cores = 1
+"#
+
 test "extracts esp32 features from the features table" {
     let chips = esp32_chips(SAMPLE_TOML)
     assert chips == ["esp32", "esp32c3", "esp32s3"]
@@ -97,20 +132,31 @@ test "fetches metadata over HTTP and extracts chips" {
     }
 }
 
-const EXPECTED_SOURCE: str = r#"namespace esp32chiplist
-
-pub const CHIPS: [str; 3] = ["esp32", "esp32c3", "esp32s3"]
-"#
-
-test "renders chips as a Blood const file" {
-    let chips = esp32_chips(SAMPLE_TOML)
-    assert chips_source(chips) == EXPECTED_SOURCE
+test "parses a chip spec from soc.toml" {
+    let spec = parse_chip_spec(SAMPLE_ESP32C3_SOC)?
+    assert spec == ChipSpec { name: "esp32c3", arch: "riscv", target: "riscv32imc-unknown-none-elf" }
 }
 
-test "writes out/chips.blood" {
-    provide { std.sys.MemFs() } {
-        let chips = esp32_chips(SAMPLE_TOML)
-        write_chips_file(chips)?
-        assert std.sys.Fs.read_text(OUT_PATH)? == EXPECTED_SOURCE
+test "reports a missing device field" {
+    let field = try {
+        let _ = parse_chip_spec("[device]\nname = 'esp32c3'\n")?
+        "ok"
+    } catch {
+        ChipSpecError.MissingField { field } => field
+        ChipSpecError.MissingDevice => "device"
+        toml.Error { .. } => "toml"
+    }
+    assert field == "arch"
+}
+
+test "fetches and parses soc.toml for each chip" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on(http.Method.Get, http.StubMatch.Url { url: "${SOC_TOML_BASE}/esp32/soc.toml" }, 200, SAMPLE_ESP32_SOC)
+        http.ClientStubCtrl.on(http.Method.Get, http.StubMatch.Url { url: "${SOC_TOML_BASE}/esp32c3/soc.toml" }, 200, SAMPLE_ESP32C3_SOC)
+        let specs = processChips(["esp32", "esp32c3"])?
+        assert specs == [
+            ChipSpec { name: "esp32", arch: "xtensa", target: "xtensa-esp32-none-elf" },
+            ChipSpec { name: "esp32c3", arch: "riscv", target: "riscv32imc-unknown-none-elf" },
+        ]
     }
 }

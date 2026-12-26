@@ -17,6 +17,9 @@ test:
 lint:
     blood lint
 
+pkg *ARGS:
+    blood pkg {{ARGS}}
+
 verify: check lint test
 
 release:
