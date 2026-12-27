@@ -2,7 +2,7 @@
 MINIMAL EXAMPLE
 ====================
 
-# espforge
+# esp32gorge
   <project name="minimal" />
   <chip type="esp32c3" />
   <runtime type="blocking" />

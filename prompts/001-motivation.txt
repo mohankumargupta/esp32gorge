@@ -35,7 +35,7 @@ where all options are displayed so u can grep easily
 # decisions i have already made
 
 0)
-the programming language is blood , a relatively new programming language.
+the programming language is blood, a relatively new programming language.
 
 1)
 
@@ -49,20 +49,26 @@ alongside <project>.espf.txt, there will also
 be src/app.rs, which will be rust code.
 
 2) i can provide some input/output for hello world 
-   and blink examples from <project>.espf.txt and src/app.rs
-   to generated rust esp32 code
+   and blink examples. inputs in examples folder, generated
+   rust projects in exa,ples-generated folder. these examples
+   are based on previous work, so they can be modified
+   if something can be improved.
+
 
 3) there is a tool called esp-generate from espressif that
    creates starter no_std rust projects.
    you can see it outputs in reference-material/001-motivation/esp-generate
+   it gives you an idea of what unvarnished starter base looks like.
+
    
 4) i would like a file called VOCABULARY.md that 
    contains all the terms and jargons and
    agreed names for things.
 
-5) currently in the gardening phase of codebase.
+5) currently in the init setup of the project.
    laying out good principles, architecture invariants,
    defining what properties I expect from esp32gorge.
+   any suggestions before i start welcome.
 
 
 
