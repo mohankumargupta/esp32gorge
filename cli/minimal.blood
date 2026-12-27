@@ -1,0 +1,34 @@
+namespace esp32gorge.minimal
+
+const SOURCE_PATH: str = "examples/01.Basics/minimal/example.espf.txt"
+const TEMPLATES_DIR: str = "templates"
+const VERSIONS_PATH: str = "versions.json"
+const OUT_DIR: str = "out/minimal"
+
+pub fn main() -> u8
+needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+fails { std.sys.IoError, std.Malformed, std.json.Bad, std.sys.Nonzero } {
+    try {
+        if std.sys.Fs.exists(OUT_DIR)? {
+            std.sys.Fs.remove_tree(OUT_DIR)?
+        }
+        let _ = esp32gorge.core.run_pipeline(esp32gorge.core.PipelineSources {
+            source_path: SOURCE_PATH,
+            templates_dir: TEMPLATES_DIR,
+            versions_path: VERSIONS_PATH,
+            out_dir: OUT_DIR,
+        })?
+        std.sys.Stdio.write_out("rendered out/minimal\n")?
+        0
+    } catch {
+        esp32gorge.core.ParseError { kind, at, detail } => {
+            std.sys.Stdio.eprintln("parse error at ${at.line}:${at.column} (${kind}): ${detail}")
+            1
+        }
+        esp32gorge.core.ResolveError { kind, at, detail } => {
+            std.sys.Stdio.eprintln("resolve error at ${at.line}:${at.column} (${kind}): ${detail}")
+            1
+        }
+        _ => ?
+    }
+}

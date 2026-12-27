@@ -43,8 +43,11 @@ Non-template output handled by Stage 3 code, not MiniJinja:
 ## Preview
 
 ```sh
-just render-minimal
+just minimal
 ```
 
-This renders all blocking templates with `templates/context/minimal.json` into
-`out/minimal`.
+This runs the Blood pipeline (`esp32gorge.minimal.main`): parse
+`examples/01.Basics/minimal/example.espf.txt`, resolve it, then emit all
+blocking templates with the resolved context plus `versions.json` into
+`out/minimal`. `templates/context/minimal.json` is kept as a fixture showing
+the same context shape.
