@@ -1,0 +1,115 @@
+namespace esp32gorge.core
+
+const MINIMAL_PROJECT: str = r#"====================
+MINIMAL EXAMPLE
+====================
+
+# esp32gorge
+  <project name="minimal" />
+  <chip type="esp32c3" />
+  <runtime type="blocking" />
+
+# peripherals
+
+# devices
+
+# services
+"#
+
+test "resolves the minimal example into ResolvedESP32Project" {
+    let raw = parse(MINIMAL_PROJECT)?
+    let resolved = resolve(raw)?
+    assert resolved.name == "minimal"
+    assert resolved.title == ["MINIMAL EXAMPLE"]
+    assert resolved.chip == ChipSpec {
+        name: "esp32c3",
+        arch: "riscv",
+        target: "riscv32imc-unknown-none-elf",
+    }
+    assert resolved.runtime == RuntimeKind.Blocking
+}
+
+test "resolves the embassy runtime" {
+    let raw = parse("# esp32gorge\n  <project name=\"blink_async\" />\n  <chip type=\"esp32s3\" />\n  <runtime type=\"embassy\" />\n# peripherals\n# devices\n# services\n")?
+    let resolved = resolve(raw)?
+    assert resolved.name == "blink_async"
+    assert resolved.chip.arch == "xtensa"
+    assert resolved.chip.target == "xtensa-esp32s3-none-elf"
+    assert resolved.runtime == RuntimeKind.Embassy
+}
+
+test "rejects an unknown chip" {
+    let raw = parse("# esp32gorge\n  <project name=\"x\" />\n  <chip type=\"esp99\" />\n  <runtime type=\"blocking\" />\n# peripherals\n# devices\n# services\n")?
+    let line = try {
+        let _ = resolve(raw)?
+        0u64
+    } catch {
+        ResolveError { kind, at, .. } => {
+            assert kind == ResolveErrorKind.UnknownChip
+            at.line
+        }
+    }
+    assert line == 3
+}
+
+test "rejects an unknown runtime" {
+    let raw = parse("# esp32gorge\n  <project name=\"x\" />\n  <chip type=\"esp32c3\" />\n  <runtime type=\"threads\" />\n# peripherals\n# devices\n# services\n")?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.UnknownRuntime
+}
+
+test "rejects a missing section" {
+    let raw = parse("# esp32gorge\n  <project name=\"x\" />\n  <chip type=\"esp32c3\" />\n  <runtime type=\"blocking\" />\n")?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.MissingSection
+}
+
+test "rejects sections in the wrong order" {
+    let raw = parse("# esp32gorge\n  <project name=\"x\" />\n  <chip type=\"esp32c3\" />\n  <runtime type=\"blocking\" />\n# devices\n# peripherals\n# services\n")?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.SectionOrder
+}
+
+test "rejects an unknown header attribute" {
+    let raw = parse("# esp32gorge\n  <project name=\"x\" extra=\"y\" />\n  <chip type=\"esp32c3\" />\n  <runtime type=\"blocking\" />\n# peripherals\n# devices\n# services\n")?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.UnknownAttribute
+}
+
+test "rejects an unsupported device element for now" {
+    let raw = parse("# esp32gorge\n  <project name=\"x\" />\n  <chip type=\"esp32c3\" />\n  <runtime type=\"blocking\" />\n# peripherals\n# devices\n  <led id=\"red_led\" />\n# services\n")?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.UnsupportedContent
+}
+
+test "encodes resolved project as JSON context" {
+    let raw = parse(MINIMAL_PROJECT)?
+    let resolved = resolve(raw)?
+    let json = std.json.encode(resolved)
+    assert json == "{\"name\":\"minimal\",\"title\":[\"MINIMAL EXAMPLE\"],\"chip\":{\"name\":\"esp32c3\",\"arch\":\"riscv\",\"target\":\"riscv32imc-unknown-none-elf\"},\"runtime\":\"blocking\",\"cargo_config_flags\":[\"-C\",\"force-frame-pointers\"]}"
+}
