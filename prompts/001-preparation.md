@@ -27,9 +27,8 @@ Settled during init Q&A on 2026-12-27.
 
 ## Naming
 
-- Binary/CLI `esp32gorge`; crate `esp32gorge-runtime`; metadata dir `.esp32gorge/` with manifest + source snapshot; source/examples named `<project>.espf.txt`.
+- Binary/CLI `esp32gorge`; crate `esp32gorge-runtime`; metadata dir `.esp32gorge/` with manifest + source snapshot; user project source named `<project>.espf.txt`; example source files in `examples/` are always `example.espf.txt` (copied to `<project>.espf.txt` when seeded into a user's folder).
 
 ## Cleanup notes
 
-- `examples/01.Basics/blink_async/example.espf.txt` still says `<project name="blink" />` (should be `blink_async`).
 - `examples/01.Basics/blink/src/app.rs` uses `let logger = ctx.logger;` whereas the old generated app called `ctx.logger.info(...)` directly.

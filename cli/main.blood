@@ -1,15 +1,15 @@
-namespace hello
+namespace esp32gorge
 
 pub fn greet() -> str {
-    "hello from hello\n"
+    "esp32gorge\n"
 }
 
-pub fn main() 
-needs { std.sys.Stdio } 
+pub fn main()
+needs { std.sys.Stdio }
 fails { std.sys.IoError } {
     std.sys.Stdio.write_out(greet())?
 }
 
 test "greets" {
-    assert greet() == "hello from hello\n"
+    assert greet() == "esp32gorge\n"
 }

@@ -1,0 +1,555 @@
+namespace esp32gorge.core
+
+// Parsed, untyped representation of a <project>.espf.txt document.
+//
+// Stage 1 keeps everything a string and preserves document order. Descriptor,
+// chip, and section rules are checked in Stage 2.
+
+@derive(Copy, std.Eq, std.Show)
+pub struct SourcePos {
+    pub line: u64,
+    pub column: u64,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RawAttribute {
+    pub name: str,
+    pub value: str,
+    pub at: SourcePos,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RawElement {
+    pub tag: str,
+    pub attributes: Vec<RawAttribute>,
+    pub at: SourcePos,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RawSection {
+    pub name: str,
+    pub title: Vec<str>,
+    pub elements: Vec<RawElement>,
+    pub at: SourcePos,
+}
+
+@derive(std.Eq, std.Show)
+pub struct RawESP32Project {
+    pub sections: Vec<RawSection>,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ParseErrorKind {
+    UnexpectedEnd,
+    UnexpectedText,
+    UnterminatedTitleBlock,
+    EmptyTitleBlock,
+    UnterminatedString,
+    MalformedElement,
+    MisplacedCommentBlock,
+}
+
+@derive(std.Eq, std.Show)
+pub struct ParseError {
+    pub kind: ParseErrorKind,
+    pub at: SourcePos,
+    pub detail: str,
+}
+
+fn is_space_or_tab(b: u8) -> bool {
+    b == 0x20u8 || b == 0x09u8
+}
+
+fn is_whitespace(b: u8) -> bool {
+    b == 0x20u8 || b == 0x09u8 || b == 0x0Au8 || b == 0x0Du8
+}
+
+fn is_name_start(b: u8) -> bool {
+    (b >= 0x41u8 && b <= 0x5Au8) || (b >= 0x61u8 && b <= 0x7Au8) || b == 0x5Fu8
+}
+
+fn is_name_char(b: u8) -> bool {
+    is_name_start(b) || (b >= 0x30u8 && b <= 0x39u8) || b == 0x2Du8
+}
+
+fn is_section_name_start(b: u8) -> bool {
+    (b >= 0x41u8 && b <= 0x5Au8) || (b >= 0x61u8 && b <= 0x7Au8) || b == 0x5Fu8
+}
+
+fn is_section_name_char(b: u8) -> bool {
+    is_section_name_start(b) || (b >= 0x30u8 && b <= 0x39u8)
+}
+
+fn strip_cr(line: str) -> str {
+    if line.ends_with("\r") {
+        line[0..line.len() - 1].clone()
+    } else {
+        line.clone()
+    }
+}
+
+fn start_offset(line: str) -> u64 {
+    let i: u64 = 0
+    while i < line.len() {
+        if !is_space_or_tab(line.byte(i)) {
+            break
+        }
+        i = i + 1
+    }
+    i
+}
+
+fn end_offset(line: str) -> u64 {
+    let e: u64 = line.len()
+    while e > 0 {
+        if !is_space_or_tab(line.byte(e - 1)) {
+            break
+        }
+        e = e - 1
+    }
+    e
+}
+
+// 1-based column of a byte offset within a line, counting UTF-8 characters.
+fn column_of(line: str, offset: u64) -> u64 {
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < offset && i < line.len() {
+        let b = line.byte(i)
+        if (b & 0xC0u8) != 0x80u8 {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    count + 1
+}
+
+// 1-based position of a byte offset in a multi-line text beginning at start_line.
+fn pos_at(text: str, start_line: u64, offset: u64) -> SourcePos {
+    let line: u64 = start_line
+    let column: u64 = 1
+    let i: u64 = 0
+    while i < offset && i < text.len() {
+        let b = text.byte(i)
+        if b == 0x0Au8 {
+            line = line + 1
+            column = 1
+        } else if (b & 0xC0u8) != 0x80u8 {
+            column = column + 1
+        }
+        i = i + 1
+    }
+    SourcePos { line: line, column: column }
+}
+
+fn is_equals_line(line: str) -> bool {
+    let s = start_offset(line)
+    let e = end_offset(line)
+    if s >= e {
+        return false
+    }
+    let i: u64 = s
+    while i < e {
+        if line.byte(i) != 0x3Du8 {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+fn eof_pos(lines: Vec<str>) -> SourcePos {
+    let n = lines.len()
+    if n == 0 {
+        return SourcePos { line: 1, column: 1 }
+    }
+    let last = strip_cr(lines[n - 1])
+    SourcePos { line: n, column: column_of(last, last.len()) }
+}
+
+fn line_closes_element(line: str) -> bool {
+    let in_string: bool = false
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        if in_string {
+            if b == 0x22u8 {
+                in_string = false
+            }
+        } else if b == 0x22u8 {
+            in_string = true
+        } else if b == 0x3Eu8 {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+fn parse_element_text(text: str, start_line: u64) -> RawElement fails { ParseError } {
+    let i: u64 = 0
+    while i < text.len() && is_whitespace(text.byte(i)) {
+        i = i + 1
+    }
+    if i >= text.len() {
+        fail ParseError {
+            kind: ParseErrorKind.MalformedElement,
+            at: pos_at(text, start_line, i),
+            detail: "expected '<' to start an element",
+        }
+    }
+    if text.byte(i) != 0x3Cu8 {
+        fail ParseError {
+            kind: ParseErrorKind.MalformedElement,
+            at: pos_at(text, start_line, i),
+            detail: "expected '<' to start an element",
+        }
+    }
+    let at = pos_at(text, start_line, i)
+    i = i + 1
+
+    if i >= text.len() || !is_name_start(text.byte(i)) {
+        fail ParseError {
+            kind: ParseErrorKind.MalformedElement,
+            at: pos_at(text, start_line, i),
+            detail: "expected a tag name after '<'",
+        }
+    }
+    let tag_start = i
+    while i < text.len() && is_name_char(text.byte(i)) {
+        i = i + 1
+    }
+    let tag = text[tag_start..i].clone()
+
+    let attributes: Vec<RawAttribute> = []
+    let first_attribute = true
+    loop {
+        let ws_start = i
+        while i < text.len() && is_whitespace(text.byte(i)) {
+            i = i + 1
+        }
+        let had_ws = i > ws_start
+
+        if i >= text.len() {
+            fail ParseError {
+                kind: ParseErrorKind.UnexpectedEnd,
+                at: pos_at(text, start_line, i),
+                detail: "element is not closed with '/>'",
+            }
+        }
+
+        let b = text.byte(i)
+        if b == 0x2Fu8 {
+            if i + 1 >= text.len() {
+                fail ParseError {
+                    kind: ParseErrorKind.UnexpectedEnd,
+                    at: pos_at(text, start_line, i),
+                    detail: "expected '>' after '/'",
+                }
+            }
+            if text.byte(i + 1) != 0x3Eu8 {
+                fail ParseError {
+                    kind: ParseErrorKind.MalformedElement,
+                    at: pos_at(text, start_line, i),
+                    detail: "expected '/>' to close the element",
+                }
+            }
+            i = i + 2
+
+            while i < text.len() && is_space_or_tab(text.byte(i)) {
+                i = i + 1
+            }
+            if i < text.len() {
+                if text.byte(i) == 0x2Fu8 && i + 1 < text.len() && text.byte(i + 1) == 0x2Fu8 {
+                    // Inline comment: the rest of this line must be comment text.
+                    while i < text.len() && text.byte(i) != 0x0Au8 {
+                        i = i + 1
+                    }
+                    if i < text.len() {
+                        fail ParseError {
+                            kind: ParseErrorKind.UnexpectedText,
+                            at: pos_at(text, start_line, i),
+                            detail: "inline comment must stay on one line",
+                        }
+                    }
+                } else {
+                    fail ParseError {
+                        kind: ParseErrorKind.UnexpectedText,
+                        at: pos_at(text, start_line, i),
+                        detail: "unexpected text after element",
+                    }
+                }
+            }
+            return RawElement { tag: tag, attributes: attributes, at: at }
+        }
+        if b == 0x3Eu8 {
+            fail ParseError {
+                kind: ParseErrorKind.MalformedElement,
+                at: pos_at(text, start_line, i),
+                detail: "element must be self-closing ('/>')",
+            }
+        }
+
+        if !first_attribute && !had_ws {
+            fail ParseError {
+                kind: ParseErrorKind.MalformedElement,
+                at: pos_at(text, start_line, i),
+                detail: "expected whitespace between attributes",
+            }
+        }
+        if !is_name_start(b) {
+            fail ParseError {
+                kind: ParseErrorKind.MalformedElement,
+                at: pos_at(text, start_line, i),
+                detail: "expected an attribute name",
+            }
+        }
+
+        let attr_start = i
+        while i < text.len() && is_name_char(text.byte(i)) {
+            i = i + 1
+        }
+        let attr_name = text[attr_start..i].clone()
+        let attr_at = pos_at(text, start_line, attr_start)
+
+        while i < text.len() && is_whitespace(text.byte(i)) {
+            i = i + 1
+        }
+        if i >= text.len() || text.byte(i) != 0x3Du8 {
+            fail ParseError {
+                kind: ParseErrorKind.MalformedElement,
+                at: pos_at(text, start_line, i),
+                detail: "expected '=' after attribute name",
+            }
+        }
+        i = i + 1
+        while i < text.len() && is_space_or_tab(text.byte(i)) {
+            i = i + 1
+        }
+        if i >= text.len() || text.byte(i) != 0x22u8 {
+            fail ParseError {
+                kind: ParseErrorKind.MalformedElement,
+                at: pos_at(text, start_line, i),
+                detail: "expected a double-quoted attribute value",
+            }
+        }
+        i = i + 1
+        let value_start = i
+        while i < text.len() && text.byte(i) != 0x22u8 {
+            if text.byte(i) == 0x0Au8 || text.byte(i) == 0x0Du8 {
+                fail ParseError {
+                    kind: ParseErrorKind.UnterminatedString,
+                    at: pos_at(text, start_line, i),
+                    detail: "attribute value cannot span lines",
+                }
+            }
+            i = i + 1
+        }
+        if i >= text.len() {
+            fail ParseError {
+                kind: ParseErrorKind.UnexpectedEnd,
+                at: pos_at(text, start_line, i),
+                detail: "unterminated attribute value",
+            }
+        }
+        let attr_value = text[value_start..i].clone()
+        i = i + 1
+
+        if i < text.len() {
+            let next = text.byte(i)
+            if !is_whitespace(next) && next != 0x2Fu8 {
+                fail ParseError {
+                    kind: ParseErrorKind.MalformedElement,
+                    at: pos_at(text, start_line, i),
+                    detail: "expected whitespace after attribute value",
+                }
+            }
+        }
+
+        attributes.push(RawAttribute { name: attr_name, value: attr_value, at: attr_at })
+        first_attribute = false
+    }
+}
+
+pub fn parse(source: str) -> RawESP32Project fails { ParseError } {
+    let lines = source.lines()
+    let sections: Vec<RawSection> = []
+    let current_name: str = ""
+    let current_title: Vec<str> = []
+    let current_elements: Vec<RawElement> = []
+    let current_at: SourcePos = SourcePos { line: 1, column: 1 }
+    let has_section: bool = false
+    let pending_title: Vec<str> = []
+    let has_pending_title: bool = false
+
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = strip_cr(lines[i])
+        let s = start_offset(line)
+        let e = end_offset(line)
+        if s >= e {
+            i = i + 1
+            continue
+        }
+        let trimmed = line[s..e]
+
+        if is_equals_line(line) {
+            if has_pending_title {
+                fail ParseError {
+                    kind: ParseErrorKind.MisplacedCommentBlock,
+                    at: SourcePos { line: i + 1, column: column_of(line, s) },
+                    detail: "comment block must be followed by a section header",
+                }
+            }
+            let block_at = SourcePos { line: i + 1, column: column_of(line, s) }
+            let block_title: Vec<str> = []
+            i = i + 1
+            let closed: bool = false
+            while i < lines.len() {
+                let inner = strip_cr(lines[i])
+                if is_equals_line(inner) {
+                    closed = true
+                    break
+                }
+                block_title.push(inner)
+                i = i + 1
+            }
+            if !closed {
+                fail ParseError {
+                    kind: ParseErrorKind.UnterminatedTitleBlock,
+                    at: eof_pos(lines),
+                    detail: "unterminated comment block (missing closing '====' line)",
+                }
+            }
+            if block_title.is_empty() {
+                fail ParseError {
+                    kind: ParseErrorKind.EmptyTitleBlock,
+                    at: block_at,
+                    detail: "comment block must contain at least one line",
+                }
+            }
+            pending_title = block_title
+            has_pending_title = true
+            i = i + 1
+            continue
+        }
+
+        if has_pending_title && !trimmed.starts_with("#") {
+            fail ParseError {
+                kind: ParseErrorKind.MisplacedCommentBlock,
+                at: SourcePos { line: i + 1, column: column_of(line, s) },
+                detail: "comment block must be followed by a section header",
+            }
+        }
+
+        if trimmed.starts_with("#") {
+            let j: u64 = 1
+            while j < trimmed.len() && is_space_or_tab(trimmed.byte(j)) {
+                j = j + 1
+            }
+            if j >= trimmed.len() || !is_section_name_start(trimmed.byte(j)) {
+                fail ParseError {
+                    kind: ParseErrorKind.UnexpectedText,
+                    at: SourcePos { line: i + 1, column: column_of(line, s + j) },
+                    detail: "expected a section name after '#'",
+                }
+            }
+            let name_start = j
+            while j < trimmed.len() && is_section_name_char(trimmed.byte(j)) {
+                j = j + 1
+            }
+            let section_name = trimmed[name_start..j].clone()
+            while j < trimmed.len() && is_space_or_tab(trimmed.byte(j)) {
+                j = j + 1
+            }
+            if j < trimmed.len() {
+                fail ParseError {
+                    kind: ParseErrorKind.UnexpectedText,
+                    at: SourcePos { line: i + 1, column: column_of(line, s + j) },
+                    detail: "unexpected text after section name",
+                }
+            }
+
+            if has_section {
+                sections.push(RawSection {
+                    name: current_name,
+                    title: current_title,
+                    elements: current_elements,
+                    at: current_at,
+                })
+                current_name = ""
+                current_title = []
+                current_elements = []
+            }
+            current_name = section_name
+            current_at = SourcePos { line: i + 1, column: column_of(line, s) }
+            if has_pending_title {
+                current_title = pending_title
+                pending_title = []
+                has_pending_title = false
+            } else {
+                current_title = []
+            }
+            has_section = true
+            i = i + 1
+            continue
+        }
+
+        if trimmed.starts_with("<") {
+            if !has_section {
+                fail ParseError {
+                    kind: ParseErrorKind.UnexpectedText,
+                    at: SourcePos { line: i + 1, column: column_of(line, s) },
+                    detail: "element is outside any section",
+                }
+            }
+            let start_line = i + 1
+            let first_line = strip_cr(lines[i])
+            let element_text = first_line.clone()
+            let last_line = first_line
+            let closes = line_closes_element(last_line)
+            while !closes {
+                i = i + 1
+                if i >= lines.len() {
+                    let _ = parse_element_text(element_text, start_line)?
+                    fail ParseError {
+                        kind: ParseErrorKind.UnexpectedEnd,
+                        at: eof_pos(lines),
+                        detail: "element is not closed with '/>'",
+                    }
+                }
+                last_line = strip_cr(lines[i])
+                element_text.push("\n")
+                element_text.push(last_line)
+                closes = line_closes_element(last_line)
+            }
+            let element = parse_element_text(element_text, start_line)?
+            current_elements.push(element)
+            i = i + 1
+            continue
+        }
+
+        fail ParseError {
+            kind: ParseErrorKind.UnexpectedText,
+            at: SourcePos { line: i + 1, column: column_of(line, s) },
+            detail: "expected a section header, comment block, or element",
+        }
+    }
+
+    if has_pending_title {
+        fail ParseError {
+            kind: ParseErrorKind.MisplacedCommentBlock,
+            at: eof_pos(lines),
+            detail: "comment block must be followed by a section header",
+        }
+    }
+    if has_section {
+        sections.push(RawSection {
+            name: current_name,
+            title: current_title,
+            elements: current_elements,
+            at: current_at,
+        })
+    }
+    RawESP32Project { sections: sections }
+}
