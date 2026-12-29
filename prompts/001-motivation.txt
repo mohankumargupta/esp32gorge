@@ -14,7 +14,6 @@ where all options are displayed so u can grep easily
 
 # my tastes
 
-- I enjoy esphome for esp32 devices.
 - i like some aspects of esphome yaml files,
   the primary way of describing which
   esp32 to use, which sensors to use,
@@ -50,17 +49,15 @@ be src/app.rs, which will be rust code.
 
 2) i can provide some input/output for hello world 
    and blink examples. inputs in examples folder, generated
-   rust projects in exa,ples-generated folder. these examples
+   rust projects in examples-generated folder. these examples
    are based on previous work, so they can be modified
    if something can be improved.
 
-
-3) there is a tool called esp-generate from espressif that
+3) there is a tool called esp-generate(installed) from espressif that
    creates starter no_std rust projects.
    you can see it outputs in reference-material/001-motivation/esp-generate
    it gives you an idea of what unvarnished starter base looks like.
 
-   
 4) i would like a file called VOCABULARY.md that 
    contains all the terms and jargons and
    agreed names for things.
@@ -69,6 +66,4 @@ be src/app.rs, which will be rust code.
    laying out good principles, architecture invariants,
    defining what properties I expect from esp32gorge.
    any suggestions before i start welcome.
-
-
 
