@@ -1,7 +1,7 @@
 use crate::Context;
 
-pub fn run(mut &ctx: Context) -> ! {
+pub fn run(ctx: Context) -> ! {
     loop {
-        ctx.delay.delay_millis(1000);
+        ctx.delay().sleep_ms(1000);
     }
 }

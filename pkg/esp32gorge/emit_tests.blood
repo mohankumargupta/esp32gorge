@@ -33,3 +33,48 @@ test "builds esp-generate arguments for the minimal profile" {
         "minimal",
     ]
 }
+
+test "normalizes package names into rust crate names" {
+    assert rust_crate_name("minimal") == "minimal"
+    assert rust_crate_name("my-project") == "my_project"
+}
+
+test "context exposes only wrappers and hides HAL construction" {
+    let context = render_context()
+    assert context.contains("pub struct Delay")
+    assert context.contains("pub struct Context")
+    assert context.contains("pub fn sleep_ms(&self, ms: u32)")
+    assert context.contains("pub fn delay(&self) -> &Delay")
+    assert context.contains("pub(crate) fn new() -> Self")
+    assert !context.contains("pub fn new")
+    assert !context.contains("GPIO")
+    assert !context.contains("Peripherals")
+}
+
+test "generated library keeps entrypoint hidden and app public" {
+    let lib = render_lib()
+    assert lib.starts_with("#![no_std]")
+    assert lib.contains("pub mod app;")
+    assert lib.contains("pub use context::{Context, Delay};")
+    assert lib.contains("#[doc(hidden)]")
+    assert lib.contains("pub fn __esp32gorge_entry() -> !")
+    assert !lib.contains("esp_hal")
+    assert !lib.contains("Peripherals")
+}
+
+test "generated platform owns HAL init and wrapper construction" {
+    let platform = render_platform()
+    assert platform.contains("let peripherals = esp_hal::init(config);")
+    assert platform.contains("esp_log::init_usb!(peripherals);")
+    assert platform.contains("let ctx = Context::new();")
+    assert platform.contains("app::run(ctx)")
+}
+
+test "generated main only delegates to the runtime entrypoint" {
+    let main = render_main("my_project")
+    assert main.contains("use my_project::__esp32gorge_entry;")
+    assert main.contains("fn main() -> ! {\n    __esp32gorge_entry()\n}")
+    assert !main.contains("esp_hal::init")
+    assert !main.contains("esp_log::init_usb")
+    assert !main.contains("loop {")
+}
