@@ -1,0 +1,15 @@
+====================
+MINIMAL EXAMPLE
+====================
+
+# esp32gorge
+  <project name="minimal"
+           chip="esp32s31"
+           runtime="blocking" />
+  <esp-generate profile="minimal" />
+
+# peripherals
+
+# devices
+
+# services

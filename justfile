@@ -25,11 +25,6 @@ verify: check lint test
 pkg *ARGS:
     blood pkg {{ARGS}}
 
-build-minimal: generate
-    just run build prompts/m1/minimal/minimal.espf.txt
-    cd prompts/m1/minimal/build && cargo build
-    cd prompts/m1/minimal/build && espflash save-image --chip esp32c3 --merge target/riscv32imc-unknown-none-elf/debug/minimal espemu_image.bin
-
 e2e-venv:
     @if [ ! -x .venv/bin/pytest ]; then \
         uv venv .venv --python python3; \
@@ -39,7 +34,7 @@ e2e-venv:
             esptool; \
     fi
 
-e2e: e2e-venv build-minimal
+e2e: generate e2e-venv
     .venv/bin/pytest e2e
 
 

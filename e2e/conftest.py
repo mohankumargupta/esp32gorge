@@ -1,34 +1,121 @@
+import os
+import re
+import subprocess
+import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from pytest_embedded import App
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-MINIMAL_BUILD = REPO_ROOT / "prompts" / "m1" / "minimal" / "build"
-MINIMAL_IMAGE = MINIMAL_BUILD / "espemu_image.bin"
+E2E_DIR = Path(__file__).resolve().parent
+CASES_DIR = E2E_DIR / "cases"
+
+
+@dataclass(frozen=True)
+class BuiltFirmware:
+    build_dir: Path
+    image_path: Path
+    target: str
+    chip: str
 
 
 class FirmwareApp(App):
-    def __init__(self, image_path: Path, target: str, **kwargs):
+    def __init__(self, firmware: BuiltFirmware, **kwargs):
         super().__init__(**kwargs)
-        self.image_path = str(image_path)
-        self.target = target
+        self.image_path = str(firmware.image_path)
+        self.target = firmware.chip
 
 
-@pytest.fixture
-def espemu_image_path():
-    if not MINIMAL_IMAGE.exists():
-        pytest.fail(
-            f"missing emulator image {MINIMAL_IMAGE}; build it with `just build-minimal`"
+_BUILT: dict[Path, BuiltFirmware] = {}
+
+
+def _build_firmware(case_dir: Path) -> BuiltFirmware:
+    case_dir = case_dir.resolve()
+    if case_dir in _BUILT:
+        return _BUILT[case_dir]
+
+    espf_files = sorted(case_dir.glob("*.espf.txt"))
+    if len(espf_files) != 1:
+        raise RuntimeError(
+            f"expected exactly one .espf.txt in {case_dir}, found {len(espf_files)}"
         )
-    return str(MINIMAL_IMAGE)
+    espf = espf_files[0]
+    build_dir = case_dir / "build"
+
+    env = os.environ.copy()
+    env["BLOOD_CPU"] = "generic"
+    subprocess.run(
+        ["blood", "run", "esp32gorge.main", "--", "build", str(espf)],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+    )
+    subprocess.run(["cargo", "build"], cwd=build_dir, check=True)
+
+    config = tomllib.loads((build_dir / ".cargo" / "config.toml").read_text())
+    target = config["build"]["target"]
+    runner = config["target"][target]["runner"]
+    match = re.search(r"--chip\s+(\S+)", runner)
+    if match is None:
+        raise RuntimeError(f"could not find --chip in espflash runner: {runner!r}")
+    chip = match.group(1)
+
+    cargo = tomllib.loads((build_dir / "Cargo.toml").read_text())
+    bins = cargo.get("bin") or []
+    bin_name = bins[0]["name"] if bins else cargo["package"]["name"]
+    elf = build_dir / "target" / target / "debug" / bin_name
+    if not elf.is_file():
+        raise RuntimeError(f"expected built ELF at {elf}")
+
+    image_path = build_dir / "espemu_image.bin"
+    subprocess.run(
+        [
+            "espflash",
+            "save-image",
+            "--chip",
+            chip,
+            "--merge",
+            str(elf),
+            str(image_path),
+        ],
+        cwd=build_dir,
+        check=True,
+    )
+
+    firmware = BuiltFirmware(
+        build_dir=build_dir,
+        image_path=image_path,
+        target=target,
+        chip=chip,
+    )
+    _BUILT[case_dir] = firmware
+    return firmware
 
 
 @pytest.fixture
-def app():
+def case_dir(request):
+    test_path = Path(request.path).resolve()
+    try:
+        rel = test_path.relative_to(CASES_DIR)
+    except ValueError:
+        pytest.fail(f"{test_path} is not under {CASES_DIR}")
+    if len(rel.parts) < 2:
+        pytest.fail(f"{test_path} is not inside a case directory under {CASES_DIR}")
+    return CASES_DIR / rel.parts[0]
+
+
+@pytest.fixture
+def espemu_image_path(case_dir):
+    return str(_build_firmware(case_dir).image_path)
+
+
+@pytest.fixture
+def app(case_dir):
+    firmware = _build_firmware(case_dir)
     return FirmwareApp(
-        app_path=MINIMAL_BUILD,
-        build_dir=MINIMAL_BUILD,
-        image_path=MINIMAL_IMAGE,
-        target="esp32c3",
+        firmware,
+        app_path=firmware.build_dir,
+        build_dir=firmware.build_dir,
     )
