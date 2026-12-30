@@ -26,8 +26,6 @@ test "builds esp-generate arguments for the minimal profile" {
         "log",
         "-o",
         "esp-backtrace",
-        "-o",
-        "espflash",
         "-O",
         "/tmp/stage",
         "minimal",

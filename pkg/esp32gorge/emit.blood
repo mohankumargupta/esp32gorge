@@ -19,8 +19,11 @@ fn esp_generate_args(
     args.push("-o")
     args.push(resolved.chip.name.clone())
     for option in resolved.esp_generate_options {
-        args.push("-o")
-        args.push(option.clone())
+        // espflash is the default runner in esp-generate 2.1.0, not a -o option.
+        if option != "espflash" {
+            args.push("-o")
+            args.push(option.clone())
+        }
     }
     args.push("-O")
     args.push(stage_root.clone())
