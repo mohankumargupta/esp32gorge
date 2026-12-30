@@ -1,0 +1,459 @@
+namespace esp32gorge.core
+
+const MINIMAL_EXAMPLE: str = r#"====================
+MINIMAL EXAMPLE
+====================
+
+# esp32gorge
+  <project name="minimal" 
+           chip="esp32c3"
+           runtime="blocking" />
+  <esp-generate profile="default" />
+
+# peripherals
+
+# devices
+
+# services
+"#
+
+test "parses the minimal example into the expected raw AST" {
+    let project = parse(MINIMAL_EXAMPLE)?
+    assert project.sections.len() == 4
+
+    let header = project.sections[0]
+    assert header.name == "esp32gorge"
+    assert header.title == ["MINIMAL EXAMPLE"]
+    assert header.at == SourcePos { line: 5, column: 1 }
+    assert header.elements.len() == 2
+
+    let project_el = header.elements[0]
+    assert project_el.tag == "project"
+    assert project_el.at == SourcePos { line: 6, column: 3 }
+    assert project_el.attributes == [
+        RawAttribute {
+            name: "name",
+            value: "minimal",
+            is_list: false,
+            at: SourcePos { line: 6, column: 12 },
+        },
+        RawAttribute {
+            name: "chip",
+            value: "esp32c3",
+            is_list: false,
+            at: SourcePos { line: 7, column: 12 },
+        },
+        RawAttribute {
+            name: "runtime",
+            value: "blocking",
+            is_list: false,
+            at: SourcePos { line: 8, column: 12 },
+        },
+    ]
+
+    let esp_generate_el = header.elements[1]
+    assert esp_generate_el.tag == "esp-generate"
+    assert esp_generate_el.at == SourcePos { line: 9, column: 3 }
+    assert esp_generate_el.attributes == [
+        RawAttribute {
+            name: "profile",
+            value: "default",
+            is_list: false,
+            at: SourcePos { line: 9, column: 17 },
+        },
+    ]
+
+    assert project.sections[1].name == "peripherals"
+    assert project.sections[1].title == []
+    assert project.sections[1].elements == []
+    assert project.sections[1].at == SourcePos { line: 11, column: 1 }
+
+    assert project.sections[2].name == "devices"
+    assert project.sections[2].at == SourcePos { line: 13, column: 1 }
+
+    assert project.sections[3].name == "services"
+    assert project.sections[3].at == SourcePos { line: 15, column: 1 }
+}
+
+test "parses dotted attribute keys and += lists" {
+    let src = r#"# esp32gorge
+<project name="x" />
+# peripherals
+# devices
+<wifi id="radio"
+      network1.ssid="boo"
+      servers+="0.pool.ntp.org"
+      servers+="1.pool.ntp.org" />
+# services
+"#
+    let project = parse(src)?
+    let wifi = project.sections[2].elements[0]
+    assert wifi.attributes == [
+        RawAttribute {
+            name: "id",
+            value: "radio",
+            is_list: false,
+            at: SourcePos { line: 5, column: 7 },
+        },
+        RawAttribute {
+            name: "network1.ssid",
+            value: "boo",
+            is_list: false,
+            at: SourcePos { line: 6, column: 7 },
+        },
+        RawAttribute {
+            name: "servers",
+            value: "0.pool.ntp.org",
+            is_list: true,
+            at: SourcePos { line: 7, column: 7 },
+        },
+        RawAttribute {
+            name: "servers",
+            value: "1.pool.ntp.org",
+            is_list: true,
+            at: SourcePos { line: 8, column: 7 },
+        },
+    ]
+}
+
+test "parses inline comments and single quotes inside values" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+  <led id="red_led" note="it's fine" /> // red LED
+# services
+"#
+    let project = parse(src)?
+    let led = project.sections[2].elements[0]
+    assert led.tag == "led"
+    assert led.attributes == [
+        RawAttribute {
+            name: "id",
+            value: "red_led",
+            is_list: false,
+            at: SourcePos { line: 4, column: 8 },
+        },
+        RawAttribute {
+            name: "note",
+            value: "it's fine",
+            is_list: false,
+            at: SourcePos { line: 4, column: 21 },
+        },
+    ]
+}
+
+test "keeps // literal inside a value" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+  <led id="x" note="a // b" /> // trailing comment
+# services
+"#
+    let project = parse(src)?
+    let led = project.sections[2].elements[0]
+    assert led.attributes[1].value == "a // b"
+}
+
+test "parses an element spanning multiple lines" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+  <led
+    id="red_led"
+    gpio="gpio6"
+  />
+# services
+"#
+    let project = parse(src)?
+    let led = project.sections[2].elements[0]
+    assert led.at == SourcePos { line: 4, column: 3 }
+    assert led.tag == "led"
+    assert led.attributes == [
+        RawAttribute {
+            name: "id",
+            value: "red_led",
+            is_list: false,
+            at: SourcePos { line: 5, column: 5 },
+        },
+        RawAttribute {
+            name: "gpio",
+            value: "gpio6",
+            is_list: false,
+            at: SourcePos { line: 6, column: 5 },
+        },
+    ]
+}
+
+test "a block comment title attaches to the following section" {
+    let src = r#"# esp32gorge
+# peripherals
+====
+I2C BUS
+====
+# devices
+# services
+"#
+    let project = parse(src)?
+    assert project.sections.len() == 4
+    assert project.sections[1].name == "peripherals"
+    assert project.sections[1].title == []
+    assert project.sections[2].name == "devices"
+    assert project.sections[2].title == ["I2C BUS"]
+}
+
+test "a block comment between elements is accepted as trivia" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+  <led id="a" />
+====
+NOTE
+====
+  <led id="b" />
+# services
+"#
+    let project = parse(src)?
+    let devices = project.sections[2]
+    assert devices.title == []
+    assert devices.elements.len() == 2
+    assert devices.elements[0].attributes[0].value == "a"
+    assert devices.elements[1].attributes[0].value == "b"
+}
+
+test "a block comment between a header and its first element is accepted" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+====
+NOTE
+====
+  <led id="a" />
+# services
+"#
+    let project = parse(src)?
+    let devices = project.sections[2]
+    assert devices.title == []
+    assert devices.elements.len() == 1
+}
+
+test "an unterminated block comment runs to the end of the file" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+# services
+====
+trailing notes
+"#
+    let project = parse(src)?
+    assert project.sections.len() == 4
+}
+
+test "accepts sections in any order" {
+    let src = r#"# services
+# devices
+# peripherals
+# esp32gorge
+"#
+    let project = parse(src)?
+    assert project.sections.len() == 4
+    assert project.sections[0].name == "services"
+    assert project.sections[3].name == "esp32gorge"
+}
+
+test "rejects a missing required section" {
+    let src = r#"# esp32gorge
+# peripherals
+"#
+    let err = try {
+        let _ = parse(src)?
+        ParseError {
+            kind: ParseErrorKind.InvalidElementLine,
+            at: SourcePos { line: 0, column: 0 },
+            detail: "",
+        }
+    } catch {
+        e => e
+    }
+    assert err.kind == ParseErrorKind.MissingSection
+    assert code(err.kind) == "E0104"
+}
+
+test "rejects a duplicated section" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+# services
+# devices
+"#
+    let err = try {
+        let _ = parse(src)?
+        ParseError {
+            kind: ParseErrorKind.InvalidElementLine,
+            at: SourcePos { line: 0, column: 0 },
+            detail: "",
+        }
+    } catch {
+        e => e
+    }
+    assert err.kind == ParseErrorKind.DuplicateSection
+    assert code(err.kind) == "E0103"
+    assert err.at.line == 5
+}
+
+test "rejects an unknown section" {
+    let src = r#"# esp32gorge
+# components
+"#
+    let err = try {
+        let _ = parse(src)?
+        ParseError {
+            kind: ParseErrorKind.InvalidElementLine,
+            at: SourcePos { line: 0, column: 0 },
+            detail: "",
+        }
+    } catch {
+        e => e
+    }
+    assert err.kind == ParseErrorKind.UnknownSection
+    assert code(err.kind) == "E0105"
+    assert err.at.line == 2
+}
+
+test "rejects a non-self-closing element" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+<led id="x">
+# services
+"#
+    let err = try {
+        let _ = parse(src)?
+        ParseError {
+            kind: ParseErrorKind.ExpectedSectionHeader,
+            at: SourcePos { line: 0, column: 0 },
+            detail: "",
+        }
+    } catch {
+        e => e
+    }
+    assert err.kind == ParseErrorKind.InvalidElementLine
+    assert code(err.kind) == "E0101"
+}
+
+test "rejects an attribute value spanning lines" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+<led id="red
+led" />
+# services
+"#
+    let err = try {
+        let _ = parse(src)?
+        ParseError {
+            kind: ParseErrorKind.ExpectedSectionHeader,
+            at: SourcePos { line: 0, column: 0 },
+            detail: "",
+        }
+    } catch {
+        e => e
+    }
+    assert err.kind == ParseErrorKind.InvalidElementLine
+    assert code(err.kind) == "E0101"
+    assert err.at.line == 4
+}
+
+test "rejects an unquoted attribute value" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+<led id=red />
+# services
+"#
+    let err = try {
+        let _ = parse(src)?
+        ParseError {
+            kind: ParseErrorKind.ExpectedSectionHeader,
+            at: SourcePos { line: 0, column: 0 },
+            detail: "",
+        }
+    } catch {
+        e => e
+    }
+    assert err.kind == ParseErrorKind.InvalidElementLine
+    assert code(err.kind) == "E0101"
+}
+
+test "rejects trailing text after a section name" {
+    let err = try {
+        let _ = parse("# esp32gorge extra\n")?
+        ParseError {
+            kind: ParseErrorKind.InvalidElementLine,
+            at: SourcePos { line: 0, column: 0 },
+            detail: "",
+        }
+    } catch {
+        e => e
+    }
+    assert err.kind == ParseErrorKind.ExpectedSectionHeader
+    assert code(err.kind) == "E0102"
+    assert err.at.column == 14
+}
+
+test "rejects an element outside a section" {
+    let err = try {
+        let _ = parse("<project name=\"x\" />\n")?
+        ParseError {
+            kind: ParseErrorKind.InvalidElementLine,
+            at: SourcePos { line: 0, column: 0 },
+            detail: "",
+        }
+    } catch {
+        e => e
+    }
+    assert err.kind == ParseErrorKind.ExpectedSectionHeader
+    assert code(err.kind) == "E0102"
+}
+
+test "rejects a stray line inside a section" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+// not an inline comment here
+# services
+"#
+    let err = try {
+        let _ = parse(src)?
+        ParseError {
+            kind: ParseErrorKind.ExpectedSectionHeader,
+            at: SourcePos { line: 0, column: 0 },
+            detail: "",
+        }
+    } catch {
+        e => e
+    }
+    assert err.kind == ParseErrorKind.InvalidElementLine
+    assert code(err.kind) == "E0101"
+    assert err.at.line == 4
+}
+
+test "rejects trailing text after an element" {
+    let src = r#"# esp32gorge
+# peripherals
+# devices
+<led id="x" /> junk
+# services
+"#
+    let err = try {
+        let _ = parse(src)?
+        ParseError {
+            kind: ParseErrorKind.ExpectedSectionHeader,
+            at: SourcePos { line: 0, column: 0 },
+            detail: "",
+        }
+    } catch {
+        e => e
+    }
+    assert err.kind == ParseErrorKind.InvalidElementLine
+    assert code(err.kind) == "E0101"
+}

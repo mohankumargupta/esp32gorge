@@ -7,14 +7,16 @@ default:
 check:
     blood check
 
-run:
-    blood run
+run *ARGS:
+    blood run esp32gorge.main -- {{ARGS}}
 
 test:
     blood test
 
 lint:
     blood lint
+
+verify: check lint test
 
 pkg *ARGS:
     blood pkg {{ARGS}}

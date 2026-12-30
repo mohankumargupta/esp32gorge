@@ -1,0 +1,18 @@
+namespace esp32gorge.core
+
+@derive(std.Eq, std.Show)
+pub struct ChipSpec {
+    pub name: str,
+    pub arch: str,
+    pub target: str,
+}
+
+// M1 supports the minimal example's chip only. Extend this table with chip
+// descriptors as targets are added.
+const CHIP_SPECS: Vec<ChipSpec> = [
+    ChipSpec {
+        name: "esp32c3",
+        arch: "riscv",
+        target: "riscv32imc-unknown-none-elf",
+    },
+]

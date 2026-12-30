@@ -1,0 +1,279 @@
+namespace esp32gorge.core
+
+// Stage 2: turn the syntax-only RawESP32Project into the resolved project
+// model consumed by Stage 3. M1 only resolves the minimal example: a
+// <project> and <esp-generate> in # esp32gorge and empty hardware sections.
+
+@derive(Copy, std.Eq, std.Show)
+pub enum RuntimeKind {
+    Blocking,
+    Embassy,
+}
+
+@derive(std.Eq, std.Show)
+pub struct ResolvedESP32Project {
+    pub name: str,
+    pub title: Vec<str>,
+    pub chip: ChipSpec,
+    pub runtime: RuntimeKind,
+    pub esp_generate_profile: str,
+    pub esp_generate_options: Vec<str>,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ResolveErrorKind {
+    UnsupportedContent,
+    MissingElement,
+    DuplicateElement,
+    UnknownElement,
+    MissingAttribute,
+    DuplicateAttribute,
+    UnknownAttribute,
+    InvalidValue,
+    UnknownChip,
+    UnknownRuntime,
+    UnknownProfile,
+}
+
+@derive(std.Eq, std.Show)
+pub struct ResolveError {
+    pub kind: ResolveErrorKind,
+    pub at: SourcePos,
+    pub detail: str,
+}
+
+fn section_index(raw: RawESP32Project, wanted: str) -> u64 fails { ResolveError } {
+    let i: u64 = 0
+    while i < raw.sections.len() {
+        if raw.sections[i].name == wanted {
+            return i
+        }
+        i = i + 1
+    }
+    fail ResolveError {
+        kind: ResolveErrorKind.MissingElement,
+        at: SourcePos { line: 1, column: 1 },
+        detail: "missing required section '#${wanted}'",
+    }
+}
+
+fn reject_elements(section_name: str, section: RawSection) fails { ResolveError } {
+    if section.elements.len() > 0 {
+        fail ResolveError {
+            kind: ResolveErrorKind.UnsupportedContent,
+            at: section.elements[0].at,
+            detail: "elements in '#${section_name}' are not resolved in M1 (minimal example only)",
+        }
+    }
+}
+
+fn check_attributes(el: RawElement, allowed: Vec<str>) fails { ResolveError } {
+    for attr in el.attributes {
+        let known = false
+        for name in allowed {
+            if name == attr.name {
+                known = true
+            }
+        }
+        if !known {
+            fail ResolveError {
+                kind: ResolveErrorKind.UnknownAttribute,
+                at: attr.at,
+                detail: "unexpected attribute '${attr.name}' on <${el.tag}>",
+            }
+        }
+        if attr.is_list {
+            fail ResolveError {
+                kind: ResolveErrorKind.InvalidValue,
+                at: attr.at,
+                detail: "attribute '${attr.name}' on <${el.tag}> cannot be a list",
+            }
+        }
+    }
+}
+
+fn required_attr(el: RawElement, attr_name: str) -> str fails { ResolveError } {
+    let value = ""
+    let found = false
+    for attr in el.attributes {
+        if attr.name == attr_name {
+            if found {
+                fail ResolveError {
+                    kind: ResolveErrorKind.DuplicateAttribute,
+                    at: attr.at,
+                    detail: "duplicate attribute '${attr_name}' on <${el.tag}>",
+                }
+            }
+            value = attr.value.clone()
+            found = true
+        }
+    }
+    if !found {
+        fail ResolveError {
+            kind: ResolveErrorKind.MissingAttribute,
+            at: el.at,
+            detail: "missing attribute '${attr_name}' on <${el.tag}>",
+        }
+    }
+    value
+}
+
+fn resolve_chip(name: str, at: SourcePos) -> ChipSpec fails { ResolveError } {
+    let i: u64 = 0
+    while i < CHIP_SPECS.len() {
+        let spec = CHIP_SPECS[i]
+        if spec.name == name {
+            return ChipSpec {
+                name: spec.name.clone(),
+                arch: spec.arch.clone(),
+                target: spec.target.clone(),
+            }
+        }
+        i = i + 1
+    }
+    fail ResolveError {
+        kind: ResolveErrorKind.UnknownChip,
+        at: at,
+        detail: "unknown chip '${name}'",
+    }
+}
+
+fn is_package_name(name: str) -> bool {
+    if name.is_empty() {
+        return false
+    }
+    let i: u64 = 0
+    while i < name.len() {
+        let b = name.byte(i)
+        let ok = (b >= 0x41u8 && b <= 0x5Au8)
+            || (b >= 0x61u8 && b <= 0x7Au8)
+            || (b >= 0x30u8 && b <= 0x39u8)
+            || b == 0x5Fu8
+            || b == 0x2Du8
+        if !ok {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+fn resolve_runtime(name: str, at: SourcePos) -> RuntimeKind fails { ResolveError } {
+    if name == "blocking" {
+        RuntimeKind.Blocking
+    } else if name == "embassy" {
+        RuntimeKind.Embassy
+    } else {
+        fail ResolveError {
+            kind: ResolveErrorKind.UnknownRuntime,
+            at: at,
+            detail: "unknown runtime '${name}' (expected 'blocking' or 'embassy')",
+        }
+    }
+}
+
+pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveError } {
+    let header_idx = section_index(raw, "esp32gorge")?
+    let peripherals_idx = section_index(raw, "peripherals")?
+    let devices_idx = section_index(raw, "devices")?
+    let services_idx = section_index(raw, "services")?
+
+    reject_elements("peripherals", raw.sections[peripherals_idx])?
+    reject_elements("devices", raw.sections[devices_idx])?
+    reject_elements("services", raw.sections[services_idx])?
+
+    let project_name = ""
+    let chip = ChipSpec { name: "", arch: "", target: "" }
+    let runtime = RuntimeKind.Blocking
+    let esp_generate_profile = ""
+    let esp_generate_options: Vec<str> = []
+    let has_project = false
+    let has_esp_generate = false
+
+    let i: u64 = 0
+    while i < raw.sections[header_idx].elements.len() {
+        let el = raw.sections[header_idx].elements[i]
+        if el.tag == "project" {
+            if has_project {
+                fail ResolveError {
+                    kind: ResolveErrorKind.DuplicateElement,
+                    at: el.at,
+                    detail: "duplicate <project> element",
+                }
+            }
+            check_attributes(el, ["name", "chip", "runtime"])?
+            let name = required_attr(el, "name")?
+            if !is_package_name(name) {
+                fail ResolveError {
+                    kind: ResolveErrorKind.InvalidValue,
+                    at: el.at,
+                    detail: "project name '${name}' must contain only letters, digits, '_' and '-'",
+                }
+            }
+            let chip_name = required_attr(el, "chip")?
+            let runtime_name = required_attr(el, "runtime")?
+            project_name = name
+            chip = resolve_chip(chip_name, el.at)?
+            runtime = resolve_runtime(runtime_name, el.at)?
+            has_project = true
+        } else if el.tag == "esp-generate" {
+            if has_esp_generate {
+                fail ResolveError {
+                    kind: ResolveErrorKind.DuplicateElement,
+                    at: el.at,
+                    detail: "duplicate <esp-generate> element",
+                }
+            }
+            check_attributes(el, ["profile"])?
+            let profile = required_attr(el, "profile")?
+            if profile.is_empty() {
+                fail ResolveError {
+                    kind: ResolveErrorKind.InvalidValue,
+                    at: el.at,
+                    detail: "esp-generate profile cannot be empty",
+                }
+            }
+            let Option.Some(found_options) = profile_options(profile) else {
+                fail ResolveError {
+                    kind: ResolveErrorKind.UnknownProfile,
+                    at: el.at,
+                    detail: "unknown esp-generate profile '${profile}' (expected 'minimal')",
+                }
+            }
+            esp_generate_profile = profile
+            esp_generate_options = found_options
+            has_esp_generate = true
+        } else {
+            fail ResolveError {
+                kind: ResolveErrorKind.UnknownElement,
+                at: el.at,
+                detail: "unknown element <${el.tag}> in # esp32gorge",
+            }
+        }
+        i = i + 1
+    }
+
+    if !has_project {
+        fail ResolveError {
+            kind: ResolveErrorKind.MissingElement,
+            at: raw.sections[header_idx].at,
+            detail: "missing required <project> element",
+        }
+    }
+    if !has_esp_generate {
+        fail ResolveError {
+            kind: ResolveErrorKind.MissingElement,
+            at: raw.sections[header_idx].at,
+            detail: "missing required <esp-generate> element",
+        }
+    }
+
+    ResolvedESP32Project {
+        name: project_name,
+        title: raw.sections[header_idx].title.clone(),
+        chip: chip,
+        runtime: runtime,
+        esp_generate_profile: esp_generate_profile,
+        esp_generate_options: esp_generate_options,
+    }
+}

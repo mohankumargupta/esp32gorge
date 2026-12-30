@@ -7,3 +7,5 @@
 *.o
 *.obj
 /hello
+build/
+.esp32gorge-stage/

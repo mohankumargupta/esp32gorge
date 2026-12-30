@@ -1,0 +1,294 @@
+namespace esp32gorge.core
+
+const MINIMAL_PROJECT: str = r#"====================
+MINIMAL EXAMPLE
+====================
+
+# esp32gorge
+  <project name="minimal" 
+           chip="esp32c3"
+           runtime="blocking" />
+  <esp-generate profile="minimal" />
+
+# peripherals
+
+# devices
+
+# services
+"#
+
+test "resolves the minimal example into ResolvedESP32Project" {
+    let raw = parse(MINIMAL_PROJECT)?
+    let resolved = resolve(raw)?
+    assert resolved.name == "minimal"
+    assert resolved.title == ["MINIMAL EXAMPLE"]
+    assert resolved.chip == ChipSpec {
+        name: "esp32c3",
+        arch: "riscv",
+        target: "riscv32imc-unknown-none-elf",
+    }
+    assert resolved.runtime == RuntimeKind.Blocking
+    assert resolved.esp_generate_profile == "minimal"
+    assert resolved.esp_generate_options == ["unstable-hal", "log", "esp-backtrace"]
+}
+
+test "resolves sections in any order" {
+    let src = r#"# services
+# devices
+# esp32gorge
+  <project name="minimal" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+"#
+    let raw = parse(src)?
+    let resolved = resolve(raw)?
+    assert resolved.name == "minimal"
+}
+
+test "resolves the embassy runtime" {
+    let src = r#"# esp32gorge
+  <project name="blink_async" chip="esp32c3" runtime="embassy" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let resolved = resolve(raw)?
+    assert resolved.runtime == RuntimeKind.Embassy
+}
+
+test "rejects an unknown chip" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp99" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.UnknownChip
+}
+
+test "rejects an unknown runtime" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="threads" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.UnknownRuntime
+}
+
+test "rejects an unknown project attribute" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" extra="y" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.UnknownAttribute
+}
+
+test "rejects a missing project attribute" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.MissingAttribute
+}
+
+test "rejects duplicate project attributes" {
+    let src = r#"# esp32gorge
+  <project name="x" name="y" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.DuplicateAttribute
+}
+
+test "rejects list syntax on a scalar project attribute" {
+    let src = r#"# esp32gorge
+  <project name+="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.InvalidValue
+}
+
+test "rejects a missing project element" {
+    let src = r#"# esp32gorge
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.MissingElement
+}
+
+test "rejects a missing esp-generate element" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.MissingElement
+}
+
+test "rejects duplicate project elements" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <project name="y" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.DuplicateElement
+}
+
+test "rejects unknown header elements" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <mystery />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.MissingElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.UnknownElement
+}
+
+test "rejects an unknown esp-generate profile" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="kitchen-sink" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.UnknownProfile
+}
+
+test "rejects a project name that is not package-safe" {
+    let src = r#"# esp32gorge
+  <project name="../evil" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.InvalidValue
+}
+
+test "rejects unsupported content in devices" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+  <led id="red_led" />
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.UnsupportedContent
+}

@@ -1,0 +1,76 @@
+namespace esp32gorge
+
+// Stage 3 (host side): generate a standalone Rust project with esp-generate,
+// then overlay the generated files into <source-dir>/build.
+
+pub struct EmitOutput {
+    pub out_dir: str,
+    pub files: Vec<str>,
+}
+
+fn esp_generate_args(
+    resolved: esp32gorge.core.ResolvedESP32Project,
+    stage_root: str,
+) -> Vec<str> {
+    let args: Vec<str> = []
+    args.push("--headless")
+    args.push("--skip-update-check")
+    args.push("-o")
+    args.push(resolved.chip.name.clone())
+    for option in resolved.esp_generate_options {
+        args.push("-o")
+        args.push(option.clone())
+    }
+    args.push("-O")
+    args.push(stage_root.clone())
+    args.push(resolved.name.clone())
+    args
+}
+
+pub fn emit(
+    resolved: esp32gorge.core.ResolvedESP32Project,
+    source_path: str,
+) -> EmitOutput
+needs { std.sys.Fs, std.sys.Process }
+fails { std.sys.IoError, std.sys.Nonzero } {
+    let source_dir = std.path.parent(source_path) ?? "."
+    let out_dir = std.path.join(source_dir, "build")
+    let stage_root = std.path.join(source_dir, ".esp32gorge-stage")
+
+    if std.sys.Fs.exists(stage_root)? {
+        std.sys.Fs.remove_tree(stage_root)?
+    }
+    std.sys.Fs.make_dir_all(stage_root)?
+    defer std.sys.Fs.remove_tree(stage_root)?
+
+    let args = esp_generate_args(resolved, stage_root)
+    let cmd = std.sys.Command {
+        args: args,
+        ..std.sys.command("esp-generate")
+    }
+    let _ = std.sys.Process.run(cmd)?
+
+    let generated_dir = std.path.join(stage_root, resolved.name)
+    std.sys.Fs.make_dir_all(out_dir)?
+
+    let entries = std.fs_ops.walk_dir(generated_dir)?
+    let files: Vec<str> = []
+    for entry in entries {
+        let rel = std.path.relative(generated_dir, entry.path)
+        if rel == ".git" || rel.starts_with(".git/") {
+            continue
+        }
+        let dest = std.path.join(out_dir, rel)
+        if entry.is_dir {
+            std.sys.Fs.make_dir_all(dest)?
+        } else {
+            let parent = std.path.parent(dest) ?? out_dir
+            std.sys.Fs.make_dir_all(parent)?
+            let bytes = std.sys.Fs.read(entry.path)?
+            std.sys.Fs.write(dest, bytes)?
+            files.push(rel.clone())
+        }
+    }
+
+    EmitOutput { out_dir: out_dir, files: files }
+}
