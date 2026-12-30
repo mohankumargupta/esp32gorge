@@ -1,3 +1,8 @@
+#espflash is the default runner from 
+#esp-generate 2.1.0 onwards, 
+# not a -o option.
+
+
 [features]
 available = [
     "wifi",
@@ -10,7 +15,6 @@ available = [
     "esp-backtrace",
     "panic-rtt-target",
     "probe-rs",
-    "espflash",
     "embedded-test",
     "stack-smashing-protection",
 ]
@@ -22,13 +26,18 @@ default = [
     "embassy",
     "alloc",
     "log",
-    "esp-backtrace",
-    "espflash",
+    "esp-backtrace"
 ]
 
 minimal = [
     "unstable-hal",
     "log",
     "esp-backtrace",
-    "espflash",
+]
+
+embassy = [
+    "unstable-hal",
+    "log",
+    "esp-backtrace",
+    "embassy"
 ]

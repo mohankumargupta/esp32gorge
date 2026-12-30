@@ -265,6 +265,13 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
             detail: "missing required <esp-generate> element",
         }
     }
+    if runtime == RuntimeKind.Embassy && !esp_generate_options.contains("embassy") {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: raw.sections[header_idx].at,
+            detail: "runtime 'embassy' requires an esp-generate profile with the 'embassy' option (for example 'embassy' or 'default')",
+        }
+    }
 
     ResolvedESP32Project {
         name: project_name,

@@ -25,7 +25,7 @@ test "resolves the minimal example into ResolvedESP32Project" {
     assert resolved.chip == ChipSpec { name: "esp32c3" }
     assert resolved.runtime == RuntimeKind.Blocking
     assert resolved.esp_generate_profile == "minimal"
-    assert resolved.esp_generate_options == ["unstable-hal", "log", "esp-backtrace", "espflash"]
+    assert resolved.esp_generate_options == ["unstable-hal", "log", "esp-backtrace"]
 }
 
 test "resolves the default esp-generate profile from generated data" {
@@ -46,7 +46,6 @@ test "resolves the default esp-generate profile from generated data" {
         "alloc",
         "log",
         "esp-backtrace",
-        "espflash",
     ]
 }
 
@@ -76,7 +75,27 @@ test "resolves sections in any order" {
     assert resolved.name == "minimal"
 }
 
-test "resolves the embassy runtime" {
+test "resolves the embassy runtime with the embassy profile" {
+    let src = r#"# esp32gorge
+  <project name="blink_async" chip="esp32c3" runtime="embassy" />
+  <esp-generate profile="embassy" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let resolved = resolve(raw)?
+    assert resolved.runtime == RuntimeKind.Embassy
+    assert resolved.esp_generate_profile == "embassy"
+    assert resolved.esp_generate_options == [
+        "unstable-hal",
+        "log",
+        "esp-backtrace",
+        "embassy",
+    ]
+}
+
+test "rejects the embassy runtime without an embassy profile" {
     let src = r#"# esp32gorge
   <project name="blink_async" chip="esp32c3" runtime="embassy" />
   <esp-generate profile="minimal" />
@@ -85,8 +104,13 @@ test "resolves the embassy runtime" {
 # services
 "#
     let raw = parse(src)?
-    let resolved = resolve(raw)?
-    assert resolved.runtime == RuntimeKind.Embassy
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.InvalidValue
 }
 
 test "rejects an unknown chip" {

@@ -9,7 +9,7 @@ fn sample_resolved() -> esp32gorge.core.ResolvedESP32Project {
         },
         runtime: esp32gorge.core.RuntimeKind.Blocking,
         esp_generate_profile: "minimal",
-        esp_generate_options: ["unstable-hal", "log", "esp-backtrace", "espflash"],
+        esp_generate_options: ["unstable-hal", "log", "esp-backtrace"],
     }
 }
 
@@ -37,42 +37,68 @@ test "normalizes package names into rust crate names" {
     assert rust_crate_name("my-project") == "my_project"
 }
 
-test "context exposes only wrappers and hides HAL construction" {
-    let context = render_context()
-    assert context.contains("pub struct Delay")
-    assert context.contains("pub struct Context")
-    assert context.contains("pub fn sleep_ms(&self, ms: u32)")
-    assert context.contains("pub fn delay(&self) -> &Delay")
-    assert context.contains("pub(crate) fn new() -> Self")
-    assert !context.contains("pub fn new")
-    assert !context.contains("GPIO")
-    assert !context.contains("Peripherals")
+test "maps runtime kind to template runtime string" {
+    assert runtime_name(esp32gorge.core.RuntimeKind.Blocking) == "blocking"
+    assert runtime_name(esp32gorge.core.RuntimeKind.Embassy) == "embassy"
 }
 
-test "generated library keeps entrypoint hidden and app public" {
-    let lib = render_lib()
-    assert lib.starts_with("#![no_std]")
-    assert lib.contains("pub mod app;")
-    assert lib.contains("pub use context::{Context, Delay};")
-    assert lib.contains("#[doc(hidden)]")
-    assert lib.contains("pub fn __esp32gorge_entry() -> !")
-    assert !lib.contains("esp_hal")
-    assert !lib.contains("Peripherals")
+test "maps .j2 templates to output paths and skips include partials" {
+    assert template_output_rel("src/lib.rs.j2") == Option.Some("src/lib.rs")
+    assert template_output_rel("src/context.rs.j2") == Option.Some("src/context.rs")
+    assert template_output_rel("src/platform.rs.j2") == Option.Some("src/platform.rs")
+    assert template_output_rel("src/bin/main.rs.j2") == Option.Some("src/bin/main.rs")
+    assert template_output_rel("src/bin/main.blocking.rs") == Option.None
+    assert template_output_rel("src/bin/main.embassy.rs") == Option.None
 }
 
-test "generated platform owns HAL init and wrapper construction" {
-    let platform = render_platform()
-    assert platform.contains("let peripherals = esp_hal::init(config);")
-    assert platform.contains("esp_log::init_usb!(peripherals);")
-    assert platform.contains("let ctx = Context::new();")
-    assert platform.contains("app::run(ctx)")
-}
+test "builds minijinja-cli arguments for blocking and embassy" {
+    let blocking_args = minijinja_args(
+        TemplatePaths {
+            template_path: "templates/rust_generated/src/bin/main.rs.j2",
+            dest_path: "build/src/bin/main.rs",
+        },
+        TemplateVars {
+            crate_name: "my_project",
+            runtime: "blocking",
+        },
+    )
+    assert blocking_args == [
+        "--autoescape",
+        "none",
+        "--strict",
+        "--trim-blocks",
+        "--lstrip-blocks",
+        "-D",
+        "crate_name=my_project",
+        "-D",
+        "runtime=blocking",
+        "-o",
+        "build/src/bin/main.rs",
+        "templates/rust_generated/src/bin/main.rs.j2",
+    ]
 
-test "generated main only delegates to the runtime entrypoint" {
-    let main = render_main("my_project")
-    assert main.contains("use my_project::__esp32gorge_entry;")
-    assert main.contains("fn main() -> ! {\n    __esp32gorge_entry()\n}")
-    assert !main.contains("esp_hal::init")
-    assert !main.contains("esp_log::init_usb")
-    assert !main.contains("loop {")
+    let embassy_args = minijinja_args(
+        TemplatePaths {
+            template_path: "templates/rust_generated/src/bin/main.rs.j2",
+            dest_path: "build/src/bin/main.rs",
+        },
+        TemplateVars {
+            crate_name: "my_project",
+            runtime: "embassy",
+        },
+    )
+    assert embassy_args == [
+        "--autoescape",
+        "none",
+        "--strict",
+        "--trim-blocks",
+        "--lstrip-blocks",
+        "-D",
+        "crate_name=my_project",
+        "-D",
+        "runtime=embassy",
+        "-o",
+        "build/src/bin/main.rs",
+        "templates/rust_generated/src/bin/main.rs.j2",
+    ]
 }

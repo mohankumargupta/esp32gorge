@@ -21,7 +21,6 @@ pub const FEATURES: Vec<str> = [
     "esp-backtrace",
     "panic-rtt-target",
     "probe-rs",
-    "espflash",
     "embedded-test",
     "stack-smashing-protection",
 ]
@@ -29,10 +28,14 @@ pub const FEATURES: Vec<str> = [
 const PROFILE_SPECS: Vec<ProfileSpec> = [
     ProfileSpec {
         name: "default",
-        options: ["wifi", "unstable-hal", "embassy", "alloc", "log", "esp-backtrace", "espflash"],
+        options: ["wifi", "unstable-hal", "embassy", "alloc", "log", "esp-backtrace"],
     },
     ProfileSpec {
         name: "minimal",
-        options: ["unstable-hal", "log", "esp-backtrace", "espflash"],
+        options: ["unstable-hal", "log", "esp-backtrace"],
+    },
+    ProfileSpec {
+        name: "embassy",
+        options: ["unstable-hal", "log", "esp-backtrace", "embassy"],
     },
 ]
