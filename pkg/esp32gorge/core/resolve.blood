@@ -125,8 +125,6 @@ fn resolve_chip(name: str, at: SourcePos) -> ChipSpec fails { ResolveError } {
         if spec.name == name {
             return ChipSpec {
                 name: spec.name.clone(),
-                arch: spec.arch.clone(),
-                target: spec.target.clone(),
             }
         }
         i = i + 1
@@ -183,7 +181,7 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
     reject_elements("services", raw.sections[services_idx])?
 
     let project_name = ""
-    let chip = ChipSpec { name: "", arch: "", target: "" }
+    let chip = ChipSpec { name: "" }
     let runtime = RuntimeKind.Blocking
     let esp_generate_profile = ""
     let esp_generate_options: Vec<str> = []
@@ -237,7 +235,7 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
                 fail ResolveError {
                     kind: ResolveErrorKind.UnknownProfile,
                     at: el.at,
-                    detail: "unknown esp-generate profile '${profile}' (expected 'minimal')",
+                    detail: "unknown esp-generate profile '${profile}'",
                 }
             }
             esp_generate_profile = profile

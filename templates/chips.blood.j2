@@ -1,0 +1,20 @@
+// Generated from data/chips.toml by `just generate`. Do not edit by hand.
+
+namespace esp32gorge.core
+
+@derive(std.Eq, std.Show)
+pub struct ChipSpec {
+    pub name: str,
+}
+
+pub const CHIPS: Vec<str> = [
+{% for chip in chips.available %}
+    "{{ chip }}",
+{% endfor %}
+]
+
+const CHIP_SPECS: Vec<ChipSpec> = [
+{% for chip in chips.available %}
+    ChipSpec { name: "{{ chip }}" },
+{% endfor %}
+]

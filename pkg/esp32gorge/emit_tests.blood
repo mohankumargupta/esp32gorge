@@ -6,12 +6,10 @@ fn sample_resolved() -> esp32gorge.core.ResolvedESP32Project {
         title: ["MINIMAL EXAMPLE"],
         chip: esp32gorge.core.ChipSpec {
             name: "esp32c3",
-            arch: "riscv",
-            target: "riscv32imc-unknown-none-elf",
         },
         runtime: esp32gorge.core.RuntimeKind.Blocking,
         esp_generate_profile: "minimal",
-        esp_generate_options: ["unstable-hal", "log", "esp-backtrace"],
+        esp_generate_options: ["unstable-hal", "log", "esp-backtrace", "espflash"],
     }
 }
 
@@ -28,6 +26,8 @@ test "builds esp-generate arguments for the minimal profile" {
         "log",
         "-o",
         "esp-backtrace",
+        "-o",
+        "espflash",
         "-O",
         "/tmp/stage",
         "minimal",

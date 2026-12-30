@@ -1,18 +1,36 @@
+// Generated from data/chips.toml by `just generate`. Do not edit by hand.
+
 namespace esp32gorge.core
 
 @derive(std.Eq, std.Show)
 pub struct ChipSpec {
     pub name: str,
-    pub arch: str,
-    pub target: str,
 }
 
-// M1 supports the minimal example's chip only. Extend this table with chip
-// descriptors as targets are added.
+pub const CHIPS: Vec<str> = [
+    "esp32",
+    "esp32c2",
+    "esp32c3",
+    "esp32c5",
+    "esp32c6",
+    "esp32c61",
+    "esp32h2",
+    "esp32p4",
+    "esp32s2",
+    "esp32s3",
+    "esp32s31",
+]
+
 const CHIP_SPECS: Vec<ChipSpec> = [
-    ChipSpec {
-        name: "esp32c3",
-        arch: "riscv",
-        target: "riscv32imc-unknown-none-elf",
-    },
+    ChipSpec { name: "esp32" },
+    ChipSpec { name: "esp32c2" },
+    ChipSpec { name: "esp32c3" },
+    ChipSpec { name: "esp32c5" },
+    ChipSpec { name: "esp32c6" },
+    ChipSpec { name: "esp32c61" },
+    ChipSpec { name: "esp32h2" },
+    ChipSpec { name: "esp32p4" },
+    ChipSpec { name: "esp32s2" },
+    ChipSpec { name: "esp32s3" },
+    ChipSpec { name: "esp32s31" },
 ]

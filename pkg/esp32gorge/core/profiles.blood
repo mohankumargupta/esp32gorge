@@ -1,19 +1,8 @@
 namespace esp32gorge.core
 
 // esp-generate option profiles exposed by ESPF <esp-generate profile="..." />.
-
-@derive(std.Eq, std.Show)
-pub struct ProfileSpec {
-    pub name: str,
-    pub options: Vec<str>,
-}
-
-const PROFILE_SPECS: Vec<ProfileSpec> = [
-    ProfileSpec {
-        name: "minimal",
-        options: ["unstable-hal", "log", "esp-backtrace"],
-    },
-]
+// Profile data is generated from data/esp-generate-options.toml into
+// esp-generate-options.blood.
 
 pub fn profile_options(name: str) -> Option<Vec<str>> {
     let i: u64 = 0

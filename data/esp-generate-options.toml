@@ -1,0 +1,34 @@
+[features]
+available = [
+    "wifi",
+    "ble-trouble",
+    "unstable-hal",
+    "embassy",
+    "alloc",
+    "log",
+    "defmt",
+    "esp-backtrace",
+    "panic-rtt-target",
+    "probe-rs",
+    "espflash",
+    "embedded-test",
+    "stack-smashing-protection",
+]
+
+[profiles]
+default = [
+    "wifi",
+    "unstable-hal",
+    "embassy",
+    "alloc",
+    "log",
+    "esp-backtrace",
+    "espflash",
+]
+
+minimal = [
+    "unstable-hal",
+    "log",
+    "esp-backtrace",
+    "espflash",
+]

@@ -1,0 +1,38 @@
+// Generated from data/esp-generate-options.toml by `just generate`. Do not edit by hand.
+
+namespace esp32gorge.core
+
+// esp-generate option profiles exposed by ESPF <esp-generate profile="..." />.
+
+@derive(std.Eq, std.Show)
+pub struct ProfileSpec {
+    pub name: str,
+    pub options: Vec<str>,
+}
+
+pub const FEATURES: Vec<str> = [
+    "wifi",
+    "ble-trouble",
+    "unstable-hal",
+    "embassy",
+    "alloc",
+    "log",
+    "defmt",
+    "esp-backtrace",
+    "panic-rtt-target",
+    "probe-rs",
+    "espflash",
+    "embedded-test",
+    "stack-smashing-protection",
+]
+
+const PROFILE_SPECS: Vec<ProfileSpec> = [
+    ProfileSpec {
+        name: "default",
+        options: ["wifi", "unstable-hal", "embassy", "alloc", "log", "esp-backtrace", "espflash"],
+    },
+    ProfileSpec {
+        name: "minimal",
+        options: ["unstable-hal", "log", "esp-backtrace", "espflash"],
+    },
+]

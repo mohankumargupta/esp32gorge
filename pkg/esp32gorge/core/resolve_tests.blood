@@ -22,14 +22,45 @@ test "resolves the minimal example into ResolvedESP32Project" {
     let resolved = resolve(raw)?
     assert resolved.name == "minimal"
     assert resolved.title == ["MINIMAL EXAMPLE"]
-    assert resolved.chip == ChipSpec {
-        name: "esp32c3",
-        arch: "riscv",
-        target: "riscv32imc-unknown-none-elf",
-    }
+    assert resolved.chip == ChipSpec { name: "esp32c3" }
     assert resolved.runtime == RuntimeKind.Blocking
     assert resolved.esp_generate_profile == "minimal"
-    assert resolved.esp_generate_options == ["unstable-hal", "log", "esp-backtrace"]
+    assert resolved.esp_generate_options == ["unstable-hal", "log", "esp-backtrace", "espflash"]
+}
+
+test "resolves the default esp-generate profile from generated data" {
+    let src = r#"# esp32gorge
+  <project name="minimal" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="default" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let resolved = resolve(raw)?
+    assert resolved.esp_generate_profile == "default"
+    assert resolved.esp_generate_options == [
+        "wifi",
+        "unstable-hal",
+        "embassy",
+        "alloc",
+        "log",
+        "esp-backtrace",
+        "espflash",
+    ]
+}
+
+test "resolves chips from generated chip data" {
+    let src = r#"# esp32gorge
+  <project name="minimal" chip="esp32s3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let resolved = resolve(raw)?
+    assert resolved.chip == ChipSpec { name: "esp32s3" }
 }
 
 test "resolves sections in any order" {
