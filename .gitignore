@@ -9,4 +9,8 @@
 /hello
 build/
 .esp32gorge-stage/
+.venv/
+__pycache__/
+.pytest_cache/
+log/
 junk
