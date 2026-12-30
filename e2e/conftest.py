@@ -10,7 +10,8 @@ from pytest_embedded import App
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 E2E_DIR = Path(__file__).resolve().parent
-CASES_DIR = E2E_DIR / "cases"
+EXAMPLES_DIR = REPO_ROOT / "examples"
+EXAMPLE_TESTS_DIR = E2E_DIR / "examples"
 
 
 @dataclass(frozen=True)
@@ -46,13 +47,14 @@ def _build_firmware(case_dir: Path) -> BuiltFirmware:
 
     env = os.environ.copy()
     env["BLOOD_CPU"] = "generic"
+    env.setdefault("ESP_LOG", "info")
     subprocess.run(
         ["blood", "run", "esp32gorge.main", "--", "build", str(espf)],
         cwd=REPO_ROOT,
         env=env,
         check=True,
     )
-    subprocess.run(["cargo", "build"], cwd=build_dir, check=True)
+    subprocess.run(["cargo", "build"], cwd=build_dir, env=env, check=True)
 
     config = tomllib.loads((build_dir / ".cargo" / "config.toml").read_text())
     target = config["build"]["target"]
@@ -97,13 +99,14 @@ def _build_firmware(case_dir: Path) -> BuiltFirmware:
 @pytest.fixture
 def case_dir(request):
     test_path = Path(request.path).resolve()
+    test_root = EXAMPLE_TESTS_DIR.resolve()
     try:
-        rel = test_path.relative_to(CASES_DIR)
+        rel = test_path.relative_to(test_root)
     except ValueError:
-        pytest.fail(f"{test_path} is not under {CASES_DIR}")
+        pytest.fail(f"{test_path} is not under {test_root}")
     if len(rel.parts) < 2:
-        pytest.fail(f"{test_path} is not inside a case directory under {CASES_DIR}")
-    return CASES_DIR / rel.parts[0]
+        pytest.fail(f"{test_path} is not inside an example directory under {test_root}")
+    return EXAMPLES_DIR / rel.parts[0]
 
 
 @pytest.fixture
