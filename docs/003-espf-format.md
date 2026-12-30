@@ -67,7 +67,7 @@ An element is a self-closing tag and must be the only thing on its line
 (indentation is ignored):
 
 ```xml
-  <gpio id="gpio4" pin="4" direction="output" />
+  <spi id="spi2" sclk="gpio8" mosi="gpio7" mode="0" frequency="4000kHz" />
 ```
 
 * Leading whitespace is fine; blanks lines between elements are fine.
@@ -266,17 +266,3 @@ Unknown tags (`E0201`), unknown attributes (`E0316`), wrong value types
 (`E0311`–`E0313`) and duplicate or conflicting keys (`E0314`) are reported by
 the schema and value layers after parsing.
 
-## Differences from the older notes
-
-`format.espf.txt` and `espf.ebnf` at the repository root predate parts of the
-current parser; this page is the up-to-date description. In particular:
-
-* there are four sections, and `# components` is rejected — devices refer
-  straight to the bus declared in `# peripherals`;
-* the EBNF omitted `# services`, `+=` lists, dotted attribute keys, `-` in
-  identifiers, whitespace/newlines between attributes, and title text on a block
-  comment's opening line;
-* block comments are accepted anywhere blanks are allowed, not only immediately
-  before a section;
-* `#esp32gorge` and indented headers are accepted, and malformed lines are
-  errors rather than skipped.

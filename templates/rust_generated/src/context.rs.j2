@@ -1,3 +1,18 @@
+{% if runtime == "embassy" %}
+use embassy_time::{Duration, Timer};
+
+pub struct Delay;
+
+impl Delay {
+    pub(crate) fn new() -> Self {
+        Self
+    }
+
+    pub async fn sleep_ms(&self, ms: u32) {
+        Timer::after(Duration::from_millis(ms as u64)).await;
+    }
+}
+{% else %}
 use esp_hal::delay::Delay as HalDelay;
 
 pub struct Delay {
@@ -15,6 +30,7 @@ impl Delay {
         self.inner.delay_millis(ms);
     }
 }
+{% endif %}
 
 pub struct Context {
     delay: Delay,

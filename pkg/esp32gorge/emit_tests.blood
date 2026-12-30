@@ -8,6 +8,7 @@ fn sample_resolved() -> esp32gorge.core.ResolvedESP32Project {
             name: "esp32c3",
         },
         runtime: esp32gorge.core.RuntimeKind.Blocking,
+        console_output: esp32gorge.core.ConsoleOutput.UsbSerialJtag,
         esp_generate_profile: "minimal",
         esp_generate_options: ["unstable-hal", "log", "esp-backtrace"],
     }
@@ -42,6 +43,11 @@ test "maps runtime kind to template runtime string" {
     assert runtime_name(esp32gorge.core.RuntimeKind.Embassy) == "embassy"
 }
 
+test "maps console output to template console string" {
+    assert console_output_name(esp32gorge.core.ConsoleOutput.Uart) == "uart"
+    assert console_output_name(esp32gorge.core.ConsoleOutput.UsbSerialJtag) == "usb-serial-jtag"
+}
+
 test "maps .j2 templates to output paths and skips include partials" {
     assert template_output_rel("src/lib.rs.j2") == Option.Some("src/lib.rs")
     assert template_output_rel("src/context.rs.j2") == Option.Some("src/context.rs")
@@ -60,6 +66,7 @@ test "builds minijinja-cli arguments for blocking and embassy" {
         TemplateVars {
             crate_name: "my_project",
             runtime: "blocking",
+            console_output: "usb-serial-jtag",
         },
     )
     assert blocking_args == [
@@ -72,6 +79,8 @@ test "builds minijinja-cli arguments for blocking and embassy" {
         "crate_name=my_project",
         "-D",
         "runtime=blocking",
+        "-D",
+        "console_output=usb-serial-jtag",
         "-o",
         "build/src/bin/main.rs",
         "templates/rust_generated/src/bin/main.rs.j2",
@@ -85,6 +94,7 @@ test "builds minijinja-cli arguments for blocking and embassy" {
         TemplateVars {
             crate_name: "my_project",
             runtime: "embassy",
+            console_output: "uart",
         },
     )
     assert embassy_args == [
@@ -97,6 +107,8 @@ test "builds minijinja-cli arguments for blocking and embassy" {
         "crate_name=my_project",
         "-D",
         "runtime=embassy",
+        "-D",
+        "console_output=uart",
         "-o",
         "build/src/bin/main.rs",
         "templates/rust_generated/src/bin/main.rs.j2",

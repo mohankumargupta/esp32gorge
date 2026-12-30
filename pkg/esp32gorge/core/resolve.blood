@@ -10,12 +10,19 @@ pub enum RuntimeKind {
     Embassy,
 }
 
+@derive(Copy, std.Eq, std.Show)
+pub enum ConsoleOutput {
+    Uart,
+    UsbSerialJtag,
+}
+
 @derive(std.Eq, std.Show)
 pub struct ResolvedESP32Project {
     pub name: str,
     pub title: Vec<str>,
     pub chip: ChipSpec,
     pub runtime: RuntimeKind,
+    pub console_output: ConsoleOutput,
     pub esp_generate_profile: str,
     pub esp_generate_options: Vec<str>,
 }
@@ -170,6 +177,20 @@ fn resolve_runtime(name: str, at: SourcePos) -> RuntimeKind fails { ResolveError
     }
 }
 
+fn resolve_console_output(name: str, at: SourcePos) -> ConsoleOutput fails { ResolveError } {
+    if name == "uart" {
+        ConsoleOutput.Uart
+    } else if name == "usb-serial-jtag" {
+        ConsoleOutput.UsbSerialJtag
+    } else {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "unknown console output '${name}' (expected 'uart' or 'usb-serial-jtag')",
+        }
+    }
+}
+
 pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveError } {
     let header_idx = section_index(raw, "esp32gorge")?
     let peripherals_idx = section_index(raw, "peripherals")?
@@ -183,9 +204,11 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
     let project_name = ""
     let chip = ChipSpec { name: "" }
     let runtime = RuntimeKind.Blocking
+    let console_output = ConsoleOutput.UsbSerialJtag
     let esp_generate_profile = ""
     let esp_generate_options: Vec<str> = []
     let has_project = false
+    let has_console = false
     let has_esp_generate = false
 
     let i: u64 = 0
@@ -241,6 +264,18 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
             esp_generate_profile = profile
             esp_generate_options = found_options
             has_esp_generate = true
+        } else if el.tag == "console" {
+            if has_console {
+                fail ResolveError {
+                    kind: ResolveErrorKind.DuplicateElement,
+                    at: el.at,
+                    detail: "duplicate <console> element",
+                }
+            }
+            check_attributes(el, ["output"])?
+            let output = required_attr(el, "output")?
+            console_output = resolve_console_output(output, el.at)?
+            has_console = true
         } else {
             fail ResolveError {
                 kind: ResolveErrorKind.UnknownElement,
@@ -278,6 +313,7 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
         title: raw.sections[header_idx].title.clone(),
         chip: chip,
         runtime: runtime,
+        console_output: console_output,
         esp_generate_profile: esp_generate_profile,
         esp_generate_options: esp_generate_options,
     }

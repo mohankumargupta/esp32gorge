@@ -9,7 +9,11 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
 
+{% if console_output == "uart" %}
+    esp_log::init_uart!(peripherals);
+{% else %}
     esp_log::init_usb!(peripherals);
+{% endif %}
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0);
@@ -27,7 +31,11 @@ pub(crate) fn run() -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
 
+{% if console_output == "uart" %}
+    esp_log::init_uart!(peripherals);
+{% else %}
     esp_log::init_usb!(peripherals);
+{% endif %}
 
     let ctx = Context::new();
     app::run(ctx)

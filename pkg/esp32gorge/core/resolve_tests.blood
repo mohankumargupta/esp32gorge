@@ -24,6 +24,7 @@ test "resolves the minimal example into ResolvedESP32Project" {
     assert resolved.title == ["MINIMAL EXAMPLE"]
     assert resolved.chip == ChipSpec { name: "esp32c3" }
     assert resolved.runtime == RuntimeKind.Blocking
+    assert resolved.console_output == ConsoleOutput.UsbSerialJtag
     assert resolved.esp_generate_profile == "minimal"
     assert resolved.esp_generate_options == ["unstable-hal", "log", "esp-backtrace"]
 }
@@ -93,6 +94,71 @@ test "resolves the embassy runtime with the embassy profile" {
         "esp-backtrace",
         "embassy",
     ]
+}
+
+test "resolves console output choices" {
+    let uart_src = r#"# esp32gorge
+  <project name="x" chip="esp32" runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="uart" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(uart_src)?
+    let resolved = resolve(raw)?
+    assert resolved.console_output == ConsoleOutput.Uart
+
+    let usb_src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="usb-serial-jtag" />
+# peripherals
+# devices
+# services
+"#
+    let raw_usb = parse(usb_src)?
+    let resolved_usb = resolve(raw_usb)?
+    assert resolved_usb.console_output == ConsoleOutput.UsbSerialJtag
+}
+
+test "rejects an unknown console output" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="rtt" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.InvalidValue
+}
+
+test "rejects duplicate console elements" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="uart" />
+  <console output="usb-serial-jtag" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.DuplicateElement
 }
 
 test "rejects the embassy runtime without an embassy profile" {
