@@ -1,6 +1,0 @@
-Package {
-    name: "esp32gorge"
-    version: "0.1.0"
-    entry: "esp32gorge.main"
-    deps: [Dep { name: "esp32gorge.core" }]
-}

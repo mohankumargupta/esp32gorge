@@ -1,4 +1,0 @@
-Package {
-    name: "esp32gorge.core"
-    version: "0.1.0"
-}
