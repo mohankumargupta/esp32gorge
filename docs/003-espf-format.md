@@ -90,8 +90,8 @@ A section header is a line containing `#`, optional horizontal whitespace
 | Section | Purpose |
 |---|---|
 | `# esp32gorge` | Project identity, execution model, console/diagnostic policies, and toolchain escape hatches. |
-| `# peripherals` | On-chip hardware blocks and pins (`<gpio>`, `<i2c>`, `<spi>`, `<uart>`, `<wifi>`, …). *(M2+)* |
-| `# devices` | Drivers bound to buses or pins (`<led>`, `<button>`, `<ili9341>`, `<scd4x>`, …). *(M2+)* |
+| `# peripherals` | On-chip hardware blocks and pins. Currently supports `<gpio>`; `<i2c>`, `<spi>`, `<uart>`, `<wifi>`, … are planned. |
+| `# devices` | Drivers bound to buses or pins (`<led>`, `<button>`, `<ili9341>`, `<scd4x>`, …). *(M3+)* |
 | `# services` | Higher-level software built atop devices/radios (`<wifi_station>`, `<http_client>`, `<ntp>`, …). *(M2+)* |
 
 ### Elements
@@ -231,11 +231,37 @@ any_char        = ? any UTF-8 character except the excluded ones ? ;
 Stage 2 (`pkg/esp32gorge/core/resolve.blood`) interprets `RawESP32Project` into
 validated intermediate form (`SystemIR`).
 
-### 2.1 Current M1 Schema (Implemented Today)
+### 2.1 Current Schema (Implemented Today)
 
-In M1, only `# esp32gorge` may contain elements. Any element inside
-`# peripherals`, `# devices`, or `# services` is currently rejected with
-`UnsupportedContent`.
+`# esp32gorge` and `# peripherals` resolve elements today. Any element inside
+`# devices` or `# services` is still rejected with `UnsupportedContent`.
+
+#### Attribute Shapes (Implemented)
+
+Every element's attribute list is validated before tag-specific resolution:
+
+| Written as | Meaning | Example |
+|---|---|---|
+| `key="v"` | scalar string | `pin="18"` |
+| `key+="v"` | array element | `servers+="0.pool.ntp.org"` |
+| `a.b="v"` | nested object `{ a: { b: "v" } }` | `network1.ssid="boo"` |
+
+- An array must use `+=` on every entry, including the first; `=` and `+=`
+  cannot be mixed at the same key path.
+- A scalar key may appear at most once per element; repeating a `+=` key appends.
+- A key path cannot be both a scalar/list entry and a nested object
+  (`a="1"` + `a.b="2"`).
+- Keys are case-sensitive.
+
+#### Element IDs and `$id` References (Implemented)
+
+- Any element may declare `id="..."`; IDs must be identifiers and unique across
+  all sections.
+- Attribute values beginning with `$` are references (`$id`). Every reference
+  must name an element ID declared in the document; unknown references fail
+  during resolution.
+- Physical silicon resources are linear singletons: claiming the same GPIO pin
+  more than once fails in Stage 2.
 
 #### `<project>` *(required, at most one)*
 - `name` *(required)* — crate/package-safe identifier: non-empty ASCII letters,
@@ -254,6 +280,13 @@ In M1, only `# esp32gorge` may contain elements. Any element inside
 
 #### `<console>` *(optional, at most one; defaults to `usb-serial-jtag`)*
 - `output` *(required if tag is present)* — `"uart"` or `"usb-serial-jtag"`.
+
+#### `<gpio>` *(in `# peripherals`)*
+- `id` *(required)* — unique identifier for the pin, usable as `$id`.
+- `pin` *(required)* — decimal GPIO number (`0`–`255`) that must exist in the
+  target chip's generated capability catalog (`esp32c3` and `esp32c6` currently).
+- Resolves to one `Exclusive` pin resource in `SystemIR`. Two peripherals
+  claiming the same GPIO pin fail Stage 2 with both IDs in the diagnostic.
 
 ### 2.2 Target Schema & Language Rules (Planned M2+)
 
@@ -276,25 +309,12 @@ As hardware sections come online, Stage 2 enforces these rules uniformly:
   `embedded-test`, or `stack-smashing-protection`), validated against project
   settings.
 
-#### Value Shapes (`=` vs `+=` and Dotted Keys)
-| Written as | Meaning | Example |
-|---|---|---|
-| `key="v"` | scalar string | `pin="18"` |
-| `key+="v"` | array element | `servers+="0.pool.ntp.org"` |
-| `a.b="v"` | nested object `{ a: { b: "v" } }` | `network1.ssid="boo"` |
-
-- An array must use `+=` on every entry, including the first; `=` and `+=`
-  cannot be mixed at the same key path.
-- A scalar key may appear at most once per element; repeating a `+=` key appends.
-- A key path cannot be both a scalar and a nested object (`a="1"` + `a.b="2"`).
-- Keys are case-sensitive.
-
 #### Linear Hardware Ownership & `$id` References
 - Elements referenced by other elements declare a unique `id="..."`.
 - References are written `"$id"` (e.g., `bus="$i2c0"`, `gpio="$gpio18"`).
 - Physical silicon resources (pins, peripheral blocks, DMA channels) are linear
   singletons:
-  - Two peripherals cannot claim the same pin.
+  - Two peripherals cannot claim the same pin (enforced now).
   - Multiple devices may share a bus only via explicit shared-bus semantics
     (lowered by the backend to an appropriate sync/async wrapper).
   - A peripheral in `# peripherals` may explicitly set `export="true"` as a
@@ -335,7 +355,9 @@ and `ResolveErrorKind`:
 | `MissingAttribute` | Required attribute is absent on an element. |
 | `DuplicateAttribute` | Scalar attribute appears more than once on the same element. |
 | `UnknownAttribute` | Unrecognized attribute on an element. |
-| `InvalidValue` | Attribute fails type, list-vs-scalar, package-name, enum, or cross-attribute checks. |
+| `InvalidValue` | Attribute fails type, list-vs-scalar, shape, package-name, enum, pin, or cross-attribute checks. |
+| `DuplicateId` | Two elements declare the same `id`. |
+| `UnknownReference` | A `$id` reference does not match any declared element ID. |
 | `UnknownChip` | `chip` is not present in `data/chips.toml`. |
 | `UnknownRuntime` | `runtime` is not a recognized execution mode. |
 | `UnknownProfile` | `profile` is not present in `data/esp-generate-options.toml`. |
