@@ -1,0 +1,91 @@
+namespace esp32gorge
+
+// Stage 3 (backend lowering): translate the backend-agnostic SystemIR into a
+// concrete esp-hal build plan. Only this file and the emitter may know about
+// esp-generate, CMSIS/Embassy runtime names, or HAL initialization steps.
+
+@derive(std.Eq, std.Show)
+pub enum InitStep {
+    HalInit { cpu_clock_max: bool },
+    ConsoleInit { transport: str },
+    RtosStart { timer: str },
+    ConstructContext,
+}
+
+@derive(std.Eq, std.Show)
+pub struct EspHalPlan {
+    pub package_name: str,
+    pub crate_name: str,
+    pub chip_name: str,
+    pub runtime: str,
+    pub console_output: str,
+    pub esp_generate_options: Vec<str>,
+    pub init_steps: Vec<InitStep>,
+}
+
+fn options_from_capabilities(capabilities: Vec<esp32gorge.core.Capability>) -> Vec<str> {
+    let options: Vec<str> = []
+    for feature in esp32gorge.core.FEATURES {
+        if esp32gorge.core.capability_for_option(feature) is .Some(capability) {
+            if capabilities.contains(capability) {
+                options.push(feature.clone())
+            }
+        }
+    }
+    options
+}
+
+fn plan_esp_generate_options(ir: esp32gorge.core.SystemIR) -> Vec<str> {
+    if ir.backend_hints.esp_generate_options.len() > 0 {
+        return ir.backend_hints.esp_generate_options.clone()
+    }
+    if ir.backend_hints.esp_generate_profile is .Some(profile) {
+        if esp32gorge.core.profile_options(profile) is .Some(options) {
+            return options
+        }
+    }
+    options_from_capabilities(ir.capabilities)
+}
+
+fn plan_runtime(execution: esp32gorge.core.ExecutionModel) -> str {
+    match execution {
+        esp32gorge.core.ExecutionModel.Blocking => "blocking",
+        esp32gorge.core.ExecutionModel.Async => "embassy",
+    }
+}
+
+fn plan_console_output(console: esp32gorge.core.ConsoleTransport) -> str {
+    match console {
+        esp32gorge.core.ConsoleTransport.Uart => "uart",
+        esp32gorge.core.ConsoleTransport.UsbSerial => "usb-serial-jtag",
+    }
+}
+
+fn plan_init_steps(
+    execution: esp32gorge.core.ExecutionModel,
+    console_output: str,
+) -> Vec<InitStep> {
+    let steps: Vec<InitStep> = [
+        InitStep.HalInit { cpu_clock_max: true },
+        InitStep.ConsoleInit { transport: console_output.clone() },
+    ]
+    if execution == esp32gorge.core.ExecutionModel.Async {
+        steps.push(InitStep.RtosStart { timer: "TIMG0" })
+    }
+    steps.push(InitStep.ConstructContext)
+    steps
+}
+
+pub fn lower_esp_hal(ir: esp32gorge.core.SystemIR) -> EspHalPlan {
+    let runtime = plan_runtime(ir.execution)
+    let console_output = plan_console_output(ir.console)
+    EspHalPlan {
+        package_name: ir.name.clone(),
+        crate_name: ir.name.replace("-", "_"),
+        chip_name: ir.chip.name.clone(),
+        runtime: runtime,
+        console_output: console_output.clone(),
+        esp_generate_options: plan_esp_generate_options(ir),
+        init_steps: plan_init_steps(ir.execution, console_output),
+    }
+}

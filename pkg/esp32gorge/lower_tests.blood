@@ -1,0 +1,128 @@
+namespace esp32gorge
+
+fn minimal_ir() -> esp32gorge.core.SystemIR {
+    esp32gorge.core.SystemIR {
+        name: "minimal",
+        title: ["MINIMAL EXAMPLE"],
+        chip: esp32gorge.core.ChipSpec { name: "esp32c3" },
+        execution: esp32gorge.core.ExecutionModel.Blocking,
+        console: esp32gorge.core.ConsoleTransport.UsbSerial,
+        capabilities: [
+            esp32gorge.core.Capability.UnstableHal,
+            esp32gorge.core.Capability.Logging,
+            esp32gorge.core.Capability.Backtrace,
+        ],
+        resources: [],
+        uses: [],
+        app_surface: esp32gorge.core.AppSurface {
+            delay_async: false,
+            handles: [],
+        },
+        backend_hints: esp32gorge.core.BackendHints {
+            esp_generate_profile: Option.Some("minimal"),
+            esp_generate_options: ["unstable-hal", "log", "esp-backtrace"],
+        },
+    }
+}
+
+fn helloworld_ir() -> esp32gorge.core.SystemIR {
+    esp32gorge.core.SystemIR {
+        name: "helloworld",
+        title: ["HELLOWORLD EXAMPLE"],
+        console: esp32gorge.core.ConsoleTransport.Uart,
+        execution: esp32gorge.core.ExecutionModel.Async,
+        capabilities: [
+            esp32gorge.core.Capability.UnstableHal,
+            esp32gorge.core.Capability.Logging,
+            esp32gorge.core.Capability.Backtrace,
+            esp32gorge.core.Capability.AsyncExecutor,
+        ],
+        app_surface: esp32gorge.core.AppSurface {
+            delay_async: true,
+            handles: [],
+        },
+        backend_hints: esp32gorge.core.BackendHints {
+            esp_generate_profile: Option.Some("embassy"),
+            esp_generate_options: [
+                "unstable-hal",
+                "log",
+                "esp-backtrace",
+                "embassy",
+            ],
+        },
+        ..minimal_ir()
+    }
+}
+
+test "lowers the minimal blocking profile to an esp-hal plan" {
+    let plan = lower_esp_hal(minimal_ir())
+    assert plan.package_name == "minimal"
+    assert plan.crate_name == "minimal"
+    assert plan.chip_name == "esp32c3"
+    assert plan.runtime == "blocking"
+    assert plan.console_output == "usb-serial-jtag"
+    assert plan.esp_generate_options == ["unstable-hal", "log", "esp-backtrace"]
+    assert plan.init_steps == [
+        InitStep.HalInit { cpu_clock_max: true },
+        InitStep.ConsoleInit { transport: "usb-serial-jtag" },
+        InitStep.ConstructContext,
+    ]
+}
+
+test "lowers the helloworld async profile with an RTOS step" {
+    let plan = lower_esp_hal(helloworld_ir())
+    assert plan.package_name == "helloworld"
+    assert plan.crate_name == "helloworld"
+    assert plan.chip_name == "esp32c3"
+    assert plan.runtime == "embassy"
+    assert plan.console_output == "uart"
+    assert plan.esp_generate_options == [
+        "unstable-hal",
+        "log",
+        "esp-backtrace",
+        "embassy",
+    ]
+    assert plan.init_steps == [
+        InitStep.HalInit { cpu_clock_max: true },
+        InitStep.ConsoleInit { transport: "uart" },
+        InitStep.RtosStart { timer: "TIMG0" },
+        InitStep.ConstructContext,
+    ]
+}
+
+test "normalizes hyphenated package names into rust crate names" {
+    let plan = lower_esp_hal(esp32gorge.core.SystemIR {
+        name: "my-project",
+        ..minimal_ir()
+    })
+    assert plan.package_name == "my-project"
+    assert plan.crate_name == "my_project"
+}
+
+test "derives esp-generate options from capabilities when no profile hint exists" {
+    let plan = lower_esp_hal(esp32gorge.core.SystemIR {
+        capabilities: [
+            esp32gorge.core.Capability.UnstableHal,
+            esp32gorge.core.Capability.Logging,
+            esp32gorge.core.Capability.Backtrace,
+            esp32gorge.core.Capability.AsyncExecutor,
+        ],
+        backend_hints: esp32gorge.core.BackendHints {
+            esp_generate_profile: Option.None,
+            esp_generate_options: [],
+        },
+        ..minimal_ir()
+    })
+    assert plan.esp_generate_options == [
+        "unstable-hal",
+        "embassy",
+        "log",
+        "esp-backtrace",
+    ]
+}
+
+test "maps every generated esp-generate feature to a capability" {
+    for feature in esp32gorge.core.FEATURES {
+        assert esp32gorge.core.capability_for_option(feature) is .Some(_)
+    }
+}

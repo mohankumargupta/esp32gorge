@@ -19,3 +19,36 @@ pub fn profile_options(name: str) -> Option<Vec<str>> {
     }
     Option.None
 }
+
+// Translate a validated esp-generate option string into the abstract
+// capability exposed on SystemIR. The toolchain option names stay out of
+// SystemIR itself.
+pub fn capability_for_option(option: str) -> Option<Capability> {
+    if option == "wifi" {
+        Option.Some(Capability.Wifi)
+    } else if option == "ble-trouble" {
+        Option.Some(Capability.Ble)
+    } else if option == "unstable-hal" {
+        Option.Some(Capability.UnstableHal)
+    } else if option == "embassy" {
+        Option.Some(Capability.AsyncExecutor)
+    } else if option == "alloc" {
+        Option.Some(Capability.Alloc)
+    } else if option == "log" {
+        Option.Some(Capability.Logging)
+    } else if option == "defmt" {
+        Option.Some(Capability.Defmt)
+    } else if option == "esp-backtrace" {
+        Option.Some(Capability.Backtrace)
+    } else if option == "panic-rtt-target" {
+        Option.Some(Capability.PanicRtt)
+    } else if option == "probe-rs" {
+        Option.Some(Capability.ProbeRs)
+    } else if option == "embedded-test" {
+        Option.Some(Capability.EmbeddedTest)
+    } else if option == "stack-smashing-protection" {
+        Option.Some(Capability.StackSmashingProtection)
+    } else {
+        Option.None
+    }
+}
