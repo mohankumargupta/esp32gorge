@@ -63,9 +63,25 @@ pub struct ResourceUse {
     pub mode: OwnershipMode,
 }
 
+@derive(Copy, std.Eq, std.Show)
+pub enum GpioDirection {
+    Input,
+    Output,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum AppHandleKind {
+    Led,
+    Button,
+    RawPin,
+}
+
 @derive(std.Eq, std.Show)
 pub struct AppHandle {
     pub name: str,
+    pub kind: AppHandleKind,
+    pub pin: u8,
+    pub direction: GpioDirection,
 }
 
 @derive(std.Eq, std.Show)
@@ -105,6 +121,7 @@ pub enum IrErrorKind {
     DuplicateExclusive,
     ConflictingOwnership,
     UnshareableResource,
+    DuplicateHandle,
 }
 
 @derive(std.Eq, std.Show)
@@ -173,6 +190,46 @@ fn validate_resource_declarations(ir: SystemIR) -> () fails { IrError } {
     }
 }
 
+fn resource_id_for_pin(ir: SystemIR, pin: u8) -> Option<ResourceId> {
+    for decl in ir.resources {
+        if decl.kind == ResourceKind.Pin(pin) {
+            return Option.Some(decl.id)
+        }
+    }
+    Option.None
+}
+
+fn validate_app_handles(ir: SystemIR) -> () fails { IrError } {
+    let i: u64 = 0
+    while i < ir.app_surface.handles.len() {
+        let handle = ir.app_surface.handles[i]
+        if resource_id_for_pin(ir, handle.pin) is .None {
+            fail IrError {
+                kind: IrErrorKind.UnknownResource,
+                detail: "context handle '${handle.name}' references undeclared GPIO pin ${handle.pin}",
+            }
+        }
+        let j: u64 = 0
+        while j < i {
+            let earlier = ir.app_surface.handles[j]
+            if earlier.name == handle.name {
+                fail IrError {
+                    kind: IrErrorKind.DuplicateHandle,
+                    detail: "duplicate context handle '${handle.name}'",
+                }
+            }
+            if earlier.pin == handle.pin {
+                fail IrError {
+                    kind: IrErrorKind.DuplicateExclusive,
+                    detail: "GPIO pin ${handle.pin} is exposed by both '${earlier.name}' and '${handle.name}'",
+                }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
 fn validate_pin_resources(ir: SystemIR) -> () fails { IrError } {
     for decl in ir.resources {
         match decl.kind {
@@ -217,6 +274,7 @@ pub fn validate_ir(ir: SystemIR) -> () fails { IrError } {
 
     validate_resource_declarations(ir)?
     validate_pin_resources(ir)?
+    validate_app_handles(ir)?
 
     let i: u64 = 0
     while i < ir.uses.len() {

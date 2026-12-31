@@ -352,3 +352,123 @@ test "names both owners and the pin when rejecting a duplicate pin claim" {
     assert result.detail.contains("led")
     assert result.detail.contains("button")
 }
+
+test "accepts context handles backed by declared pins" {
+    let ir = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(4) },
+        ],
+        uses: [
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "led",
+                mode: OwnershipMode.Exclusive,
+            },
+        ],
+        app_surface: AppSurface {
+            delay_async: false,
+            handles: [
+                AppHandle {
+                    name: "led",
+                    kind: AppHandleKind.Led,
+                    pin: 4,
+                    direction: GpioDirection.Output,
+                },
+            ],
+        },
+        ..minimal_ir()
+    }
+    validate_ir(ir)?
+}
+
+test "rejects duplicate context handle names and pins" {
+    let duplicate_name = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(4) },
+            ResourceDecl { id: rid(2), kind: ResourceKind.Pin(5) },
+        ],
+        app_surface: AppSurface {
+            delay_async: false,
+            handles: [
+                AppHandle {
+                    name: "led",
+                    kind: AppHandleKind.Led,
+                    pin: 4,
+                    direction: GpioDirection.Output,
+                },
+                AppHandle {
+                    name: "led",
+                    kind: AppHandleKind.RawPin,
+                    pin: 5,
+                    direction: GpioDirection.Output,
+                },
+            ],
+        },
+        ..minimal_ir()
+    }
+    let name_result = try {
+        validate_ir(duplicate_name)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert name_result.kind == IrErrorKind.DuplicateHandle
+
+    let duplicate_pin = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(4) },
+        ],
+        app_surface: AppSurface {
+            delay_async: false,
+            handles: [
+                AppHandle {
+                    name: "led",
+                    kind: AppHandleKind.Led,
+                    pin: 4,
+                    direction: GpioDirection.Output,
+                },
+                AppHandle {
+                    name: "raw",
+                    kind: AppHandleKind.RawPin,
+                    pin: 4,
+                    direction: GpioDirection.Output,
+                },
+            ],
+        },
+        ..minimal_ir()
+    }
+    let pin_result = try {
+        validate_ir(duplicate_pin)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert pin_result.kind == IrErrorKind.DuplicateExclusive
+    assert pin_result.detail.contains("led")
+    assert pin_result.detail.contains("raw")
+}
+
+test "rejects a context handle without a declared pin resource" {
+    let ir = SystemIR {
+        app_surface: AppSurface {
+            delay_async: false,
+            handles: [
+                AppHandle {
+                    name: "led",
+                    kind: AppHandleKind.Led,
+                    pin: 4,
+                    direction: GpioDirection.Output,
+                },
+            ],
+        },
+        ..minimal_ir()
+    }
+    let result = try {
+        validate_ir(ir)?
+        IrError { kind: IrErrorKind.UnknownPin, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert result.kind == IrErrorKind.UnknownResource
+    assert result.detail.contains("led")
+}

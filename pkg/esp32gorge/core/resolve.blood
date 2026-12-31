@@ -34,10 +34,69 @@ struct SymbolEntry {
     tag: str,
     section: str,
     resource_id: Option<ResourceId>,
+    direction: Option<GpioDirection>,
+    exported: bool,
 }
+
+const RUST_KEYWORDS: Vec<str> = [
+    "as",
+    "break",
+    "const",
+    "continue",
+    "crate",
+    "else",
+    "enum",
+    "extern",
+    "false",
+    "fn",
+    "for",
+    "if",
+    "impl",
+    "in",
+    "let",
+    "loop",
+    "match",
+    "mod",
+    "move",
+    "mut",
+    "pub",
+    "ref",
+    "return",
+    "self",
+    "Self",
+    "static",
+    "struct",
+    "super",
+    "trait",
+    "true",
+    "type",
+    "unsafe",
+    "use",
+    "where",
+    "while",
+    "async",
+    "await",
+    "dyn",
+    "abstract",
+    "become",
+    "box",
+    "do",
+    "final",
+    "macro",
+    "override",
+    "priv",
+    "typeof",
+    "unsized",
+    "virtual",
+    "yield",
+    "try",
+]
 
 fn is_identifier(name: str) -> bool {
     if name.is_empty() {
+        return false
+    }
+    if RUST_KEYWORDS.contains(name) {
         return false
     }
     let first = name.byte(0)
@@ -54,7 +113,6 @@ fn is_identifier(name: str) -> bool {
             || (b >= 0x61u8 && b <= 0x7Au8)
             || (b >= 0x30u8 && b <= 0x39u8)
             || b == 0x5Fu8
-            || b == 0x2Du8
         if !ok {
             return false
         }
@@ -91,7 +149,7 @@ fn build_symbols(raw: RawESP32Project) -> Vec<SymbolEntry> fails { ResolveError 
                         fail ResolveError {
                             kind: ResolveErrorKind.InvalidValue,
                             at: attr.at,
-                            detail: "id '${attr.value}' on <${el.tag}> must be an identifier",
+                            detail: "id '${attr.value}' on <${el.tag}> must be a Rust-safe identifier",
                         }
                     }
                     if find_symbol(symbols, attr.value) is .Some(_) {
@@ -106,6 +164,8 @@ fn build_symbols(raw: RawESP32Project) -> Vec<SymbolEntry> fails { ResolveError 
                         tag: el.tag.clone(),
                         section: section.name.clone(),
                         resource_id: Option.None,
+                        direction: Option.None,
+                        exported: false,
                     })
                 }
             }
@@ -169,6 +229,25 @@ fn ensure_resource(mut resources: Vec<ResourceDecl>, move kind: ResourceKind) ->
     id
 }
 
+fn resource_pin(resources: Vec<ResourceDecl>, resource_id: ResourceId, at: SourcePos) -> u8 fails { ResolveError } {
+    let i: u64 = 0
+    while i < resources.len() {
+        if resources[i].id == resource_id {
+            match resources[i].kind {
+                ResourceKind.Pin(pin) => return pin,
+                ResourceKind.Peripheral(_) => {},
+                ResourceKind.DmaChannel(_) => {},
+            }
+        }
+        i = i + 1
+    }
+    fail ResolveError {
+        kind: ResolveErrorKind.UnknownReference,
+        at: at,
+        detail: "referenced GPIO resource ${resource_id.value} is missing",
+    }
+}
+
 fn parse_pin(text: str) -> Option<u8> {
     if text.is_empty() {
         return Option.None
@@ -189,13 +268,68 @@ fn parse_pin(text: str) -> Option<u8> {
     Option.Some(value.to_u8())
 }
 
+fn optional_attr(el: RawElement, attr_name: str) -> Option<str> {
+    for attr in el.attributes {
+        if attr.name == attr_name {
+            return Option.Some(attr.value.clone())
+        }
+    }
+    Option.None
+}
+
+fn parse_direction(text: str, at: SourcePos, tag: str) -> GpioDirection fails { ResolveError } {
+    if text == "input" {
+        return GpioDirection.Input
+    }
+    if text == "output" {
+        return GpioDirection.Output
+    }
+    fail ResolveError {
+        kind: ResolveErrorKind.InvalidValue,
+        at: at,
+        detail: "invalid direction '${text}' on <${tag}> (expected 'input' or 'output')",
+    }
+}
+
+fn direction_label(direction: GpioDirection) -> str {
+    match direction {
+        GpioDirection.Input => "input",
+        GpioDirection.Output => "output",
+    }
+}
+
+fn parse_bool(text: str, at: SourcePos, attr_name: str, tag: str) -> bool fails { ResolveError } {
+    if text == "true" {
+        return true
+    }
+    if text == "false" {
+        return false
+    }
+    fail ResolveError {
+        kind: ResolveErrorKind.InvalidValue,
+        at: at,
+        detail: "invalid boolean '${text}' for attribute '${attr_name}' on <${tag}> (expected 'true' or 'false')",
+    }
+}
+
+fn check_handle_name(name: str, at: SourcePos, tag: str) fails { ResolveError } {
+    if name == "delay" || name == "new" {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "id '${name}' on <${tag}> is reserved by generated Context",
+        }
+    }
+}
+
 fn resolve_gpio(
     el: RawElement,
     mut resources: Vec<ResourceDecl>,
     mut uses: Vec<ResourceUse>,
     mut symbols: Vec<SymbolEntry>,
+    mut handles: Vec<AppHandle>,
 ) fails { ResolveError } {
-    check_attributes(el, ["id", "pin"])?
+    check_attributes(el, ["id", "pin", "export", "direction"])?
     let id = required_attr(el, "id")?
     let pin_text = required_attr(el, "pin")?
     let Option.Some(pin) = parse_pin(pin_text) else {
@@ -205,6 +339,23 @@ fn resolve_gpio(
             detail: "invalid GPIO pin '${pin_text}' on <gpio> (expected a decimal pin number 0-255)",
         }
     }
+    let direction: Option<GpioDirection> = if optional_attr(el, "direction") is .Some(text) {
+        Option.Some(parse_direction(text, el.at, "gpio")?)
+    } else {
+        Option.None
+    }
+    let exported = if optional_attr(el, "export") is .Some(text) {
+        parse_bool(text, el.at, "export", "gpio")?
+    } else {
+        false
+    }
+    if exported && direction is .None {
+        fail ResolveError {
+            kind: ResolveErrorKind.MissingAttribute,
+            at: el.at,
+            detail: "exported <gpio id=\"${id}\"> requires attribute 'direction' ('input' or 'output')",
+        }
+    }
     let resource_id = ensure_resource(mut resources, move ResourceKind.Pin(pin))
     uses.push(ResourceUse {
         resource_id: resource_id,
@@ -212,6 +363,185 @@ fn resolve_gpio(
         mode: OwnershipMode.Exclusive,
     })
     set_symbol_resource(mut symbols, id, resource_id)
+    let Option.Some(symbol_index) = find_symbol(symbols, id) else {
+        fail ResolveError {
+            kind: ResolveErrorKind.UnknownReference,
+            at: el.at,
+            detail: "gpio id '${id}' is missing from the symbol table",
+        }
+    }
+    if direction is .Some(declared) {
+        symbols[symbol_index].direction = Option.Some(declared)
+    }
+    if exported {
+        symbols[symbol_index].exported = true
+        check_handle_name(id, el.at, "gpio")?
+        let Option.Some(declared) = direction else {
+            fail ResolveError {
+                kind: ResolveErrorKind.MissingAttribute,
+                at: el.at,
+                detail: "exported <gpio id=\"${id}\"> requires attribute 'direction' ('input' or 'output')",
+            }
+        }
+        handles.push(AppHandle {
+            name: id,
+            kind: AppHandleKind.RawPin,
+            pin: pin,
+            direction: declared,
+        })
+    }
+}
+
+fn rebind_resource_use(
+    mut uses: Vec<ResourceUse>,
+    resource_id: ResourceId,
+    previous_owner: str,
+    owner_id: str,
+) {
+    let i: u64 = 0
+    while i < uses.len() {
+        if uses[i].resource_id == resource_id && uses[i].owner_id == previous_owner {
+            uses[i].owner_id = owner_id.clone()
+            return
+        }
+        i = i + 1
+    }
+    uses.push(ResourceUse {
+        resource_id: resource_id,
+        owner_id: owner_id.clone(),
+        mode: OwnershipMode.Exclusive,
+    })
+}
+
+fn bind_gpio_reference(
+    value: str,
+    at: SourcePos,
+    tag: str,
+    required: GpioDirection,
+    owner_id: str,
+    mut resources: Vec<ResourceDecl>,
+    mut uses: Vec<ResourceUse>,
+    mut symbols: Vec<SymbolEntry>,
+) -> u8 fails { ResolveError } {
+    if !value.starts_with("$") {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "attribute 'gpio' on <${tag}> must be a $$id reference (use pin=\"N\" for a numeric pin)",
+        }
+    }
+    let index = resolve_reference(symbols, value, at)?
+    if symbols[index].tag != "gpio" || symbols[index].section != "peripherals" {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "<${tag}> attribute 'gpio' must reference a <gpio> in # peripherals (got <${symbols[index].tag}>)",
+        }
+    }
+    if symbols[index].exported {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "<${tag}> cannot bind to exported raw gpio '${symbols[index].id}'",
+        }
+    }
+    if symbols[index].direction is .Some(declared) {
+        if declared != required {
+            fail ResolveError {
+                kind: ResolveErrorKind.InvalidValue,
+                at: at,
+                detail: "<${tag}> requires ${direction_label(required)} on gpio '${symbols[index].id}', but it is declared ${direction_label(declared)}",
+            }
+        }
+    } else {
+        symbols[index].direction = Option.Some(required)
+    }
+    let Option.Some(resource_id) = symbols[index].resource_id else {
+        fail ResolveError {
+            kind: ResolveErrorKind.UnknownReference,
+            at: at,
+            detail: "gpio '${symbols[index].id}' is not bound to a resource",
+        }
+    }
+    let target_id = symbols[index].id.clone()
+    let pin = resource_pin(resources, resource_id, at)?
+    rebind_resource_use(mut uses, resource_id, target_id, owner_id)
+    pin
+}
+
+fn resolve_device(
+    el: RawElement,
+    handle_kind: AppHandleKind,
+    required: GpioDirection,
+    mut resources: Vec<ResourceDecl>,
+    mut uses: Vec<ResourceUse>,
+    mut symbols: Vec<SymbolEntry>,
+    mut handles: Vec<AppHandle>,
+) fails { ResolveError } {
+    check_attributes(el, ["id", "gpio", "pin"])?
+    let id = required_attr(el, "id")?
+    check_handle_name(id, el.at, el.tag)?
+    let gpio_attr = optional_attr(el, "gpio")
+    let pin_attr = optional_attr(el, "pin")
+    if gpio_attr is .Some(_) && pin_attr is .Some(_) {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: el.at,
+            detail: "<${el.tag} id=\"${id}\"> cannot set both 'gpio' and 'pin'",
+        }
+    }
+    let pin: u8 = if gpio_attr is .Some(value) {
+        bind_gpio_reference(
+            value,
+            el.at,
+            el.tag,
+            required,
+            id,
+            mut resources,
+            mut uses,
+            mut symbols,
+        )?
+    } else if pin_attr is .Some(value) {
+        if value.starts_with("$") {
+            bind_gpio_reference(
+                value,
+                el.at,
+                el.tag,
+                required,
+                id,
+                mut resources,
+                mut uses,
+                mut symbols,
+            )?
+        } else {
+            let Option.Some(parsed) = parse_pin(value) else {
+                fail ResolveError {
+                    kind: ResolveErrorKind.InvalidValue,
+                    at: el.at,
+                    detail: "invalid GPIO pin '${value}' on <${el.tag}> (expected a decimal pin number 0-255)",
+                }
+            }
+            let resource_id = ensure_resource(mut resources, move ResourceKind.Pin(parsed))
+            uses.push(ResourceUse {
+                resource_id: resource_id,
+                owner_id: id.clone(),
+                mode: OwnershipMode.Exclusive,
+            })
+            parsed
+        }
+    } else {
+        fail ResolveError {
+            kind: ResolveErrorKind.MissingAttribute,
+            at: el.at,
+            detail: "<${el.tag} id=\"${id}\"> requires attribute 'gpio' or 'pin'",
+        }
+    }
+    handles.push(AppHandle {
+        name: id,
+        kind: handle_kind,
+        pin: pin,
+        direction: required,
+    })
 }
 
 fn is_nested_under(child: str, parent: str) -> bool {
@@ -434,7 +764,6 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
     validate_all_attribute_shapes(raw)?
 
     let symbols = build_symbols(raw)?
-    reject_elements("devices", raw.sections[devices_idx])?
     reject_elements("services", raw.sections[services_idx])?
     validate_references(raw, symbols)?
 
@@ -570,11 +899,12 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
 
     let resources: Vec<ResourceDecl> = []
     let uses: Vec<ResourceUse> = []
+    let handles: Vec<AppHandle> = []
     let p_i: u64 = 0
     while p_i < raw.sections[peripherals_idx].elements.len() {
         let el = raw.sections[peripherals_idx].elements[p_i]
         if el.tag == "gpio" {
-            resolve_gpio(el, mut resources, mut uses, mut symbols)?
+            resolve_gpio(el, mut resources, mut uses, mut symbols, mut handles)?
         } else {
             fail ResolveError {
                 kind: ResolveErrorKind.UnknownElement,
@@ -583,6 +913,39 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
             }
         }
         p_i = p_i + 1
+    }
+
+    let d_i: u64 = 0
+    while d_i < raw.sections[devices_idx].elements.len() {
+        let el = raw.sections[devices_idx].elements[d_i]
+        if el.tag == "led" {
+            resolve_device(
+                el,
+                AppHandleKind.Led,
+                GpioDirection.Output,
+                mut resources,
+                mut uses,
+                mut symbols,
+                mut handles,
+            )?
+        } else if el.tag == "button" {
+            resolve_device(
+                el,
+                AppHandleKind.Button,
+                GpioDirection.Input,
+                mut resources,
+                mut uses,
+                mut symbols,
+                mut handles,
+            )?
+        } else {
+            fail ResolveError {
+                kind: ResolveErrorKind.UnknownElement,
+                at: el.at,
+                detail: "unknown element <${el.tag}> in # devices",
+            }
+        }
+        d_i = d_i + 1
     }
 
     let ir = SystemIR {
@@ -596,7 +959,7 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
         uses: uses,
         app_surface: AppSurface {
             delay_async: execution == ExecutionModel.Async,
-            handles: [],
+            handles: handles,
         },
         backend_hints: BackendHints {
             esp_generate_profile: Option.Some(esp_generate_profile),
