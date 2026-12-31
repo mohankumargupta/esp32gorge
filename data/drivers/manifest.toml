@@ -5,8 +5,9 @@
 # - version: version requirement written to the generated Cargo.toml
 # - bus: required bus trait ("i2c" or "spi")
 # - addresses: valid 7-bit I2C addresses (decimal)
+# - blocking: whether the driver supports blocking embedded-hal
 # - async: whether the driver supports embedded-hal-async
-# - async_feature: Cargo feature that enables async support
+# - async_feature: Cargo feature that enables async support ("" if always async)
 # - init: init template metadata key used by the Rust templates
 
 [drivers.tmp102]
@@ -14,6 +15,7 @@ crate = "tmp1x2"
 version = "1.1.0"
 bus = "i2c"
 addresses = [72, 73, 74, 75]
+blocking = true
 async = true
 async_feature = "async"
 init = "tmp1x2"
@@ -23,6 +25,27 @@ crate = "sht31"
 version = "0.3.3"
 bus = "i2c"
 addresses = [68, 69]
+blocking = true
 async = false
 async_feature = ""
 init = "sht31"
+
+[drivers.ads1115]
+crate = "embedded-ads111x"
+version = "0.1.3"
+bus = "i2c"
+addresses = [72, 73, 74, 75]
+blocking = true
+async = true
+async_feature = "async"
+init = "ads1115"
+
+[drivers.bq27220]
+crate = "bq27220-async"
+version = "0.1.0"
+bus = "i2c"
+addresses = [85]
+blocking = false
+async = true
+async_feature = ""
+init = "bq27220"

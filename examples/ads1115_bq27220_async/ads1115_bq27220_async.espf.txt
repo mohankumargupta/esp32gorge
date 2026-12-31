@@ -1,0 +1,19 @@
+====================
+ADS1115 AND BQ27220 ASYNC EXAMPLE
+====================
+
+# esp32gorge
+  <project name="ads1115_bq27220_async"
+           chip="esp32c3"
+           runtime="async" />
+  <esp-generate profile="async" />
+  <console output="uart" />
+
+# peripherals
+  <i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+
+# devices
+  <ads1115 id="adc" bus="$i2c0" address="0x48" />
+  <bq27220 id="gauge" bus="$i2c0" address="0x55" />
+
+# services

@@ -317,12 +317,15 @@ Devices from [`data/drivers/manifest.toml`](../data/drivers/manifest.toml) are b
 ```xml
 <tmp102 id="temp_a" bus="$i2c0" address="0x48" />
 <tmp102 id="temp_b" bus="$i2c0" address="0x49" />
+<sht31 id="env" bus="$i2c0" address="0x44" />
+<ads1115 id="adc" bus="$i2c0" address="0x48" />
+<bq27220 id="gauge" bus="$i2c0" address="0x55" />
 ```
 
 - `id`, `bus`, and `address` are required.
 - `bus` must reference a bus in `# peripherals` whose kind matches the driver manifest.
-- `address` must be valid for the driver (TMP102 accepts `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`).
-- A device requires a driver that supports the project runtime (async requires async driver support).
+- `address` must be valid for the driver (TMP102 and ADS1115 accept `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`; BQ27220 accepts `0x55`).
+- A device requires a driver that supports the project runtime. SHT31 is blocking only, BQ27220 is async only, and TMP102 and ADS1115 support both.
 - Each device adds its driver crate to the generated `Cargo.toml`, plus shared-bus wrapper crates when a bus is shared.
 - The device is exposed on `Context` as `ctx.<id>()`.
 

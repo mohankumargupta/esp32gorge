@@ -288,6 +288,43 @@ test "uses embassy shared-bus wrappers and async driver feature for async" {
     ]
 }
 
+test "adds an async feature only when the driver declares one" {
+    let plan = lower_esp_hal(esp32gorge.core.SystemIR {
+        execution: esp32gorge.core.ExecutionModel.Async,
+        devices: [
+            esp32gorge.core.DeviceDecl {
+                id: "adc",
+                kind: "ads1115",
+                bus: Option.Some("i2c0"),
+                address: Option.Some(0x48),
+            },
+            esp32gorge.core.DeviceDecl {
+                id: "gauge",
+                kind: "bq27220",
+                bus: Option.Some("i2c0"),
+                address: Option.Some(0x55),
+            },
+        ],
+        ..shared_i2c_ir()
+    })
+    assert plan.cargo_dependencies == [
+        CargoDepPlan { name: "static_cell", spec: "static_cell = \"2.1.1\"" },
+        CargoDepPlan {
+            name: "embassy-embedded-hal",
+            spec: "embassy-embedded-hal = \"0.6.0\"",
+        },
+        CargoDepPlan { name: "embassy-sync", spec: "embassy-sync = \"0.8.0\"" },
+        CargoDepPlan {
+            name: "embedded-ads111x",
+            spec: "embedded-ads111x = { version = \"0.1.3\", features = [\"async\"] }",
+        },
+        CargoDepPlan {
+            name: "bq27220-async",
+            spec: "bq27220-async = \"0.1.0\"",
+        },
+    ]
+}
+
 test "marks a single-device bus as exclusive" {
     let plan = lower_esp_hal(esp32gorge.core.SystemIR {
         devices: [

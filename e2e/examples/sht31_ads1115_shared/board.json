@@ -1,0 +1,12 @@
+{
+  "parts": {
+    "env": {
+      "module": "../../parts/sht31.wasm",
+      "pins": { "SCL": 7, "SDA": 6 }
+    },
+    "adc": {
+      "module": "../../parts/ads1115.wasm",
+      "pins": { "SCL": 7, "SDA": 6 }
+    }
+  }
+}

@@ -256,7 +256,7 @@ fn plan_cargo_dependencies(
                 async_capable = spec.async_support
                 async_feature = spec.async_feature.clone()
             }
-            if runtime == "embassy" && async_capable {
+            if runtime == "embassy" && async_capable && async_feature != "" {
                 deps.push(CargoDepPlan {
                     name: device.crate_name.clone(),
                     spec: "${device.crate_name} = { version = \"${device.version}\", features = [\"${async_feature}\"] }",

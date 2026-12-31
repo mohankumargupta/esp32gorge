@@ -669,6 +669,13 @@ fn resolve_bus_device(
             detail: "unknown device driver <${el.tag}>",
         }
     }
+    if execution == ExecutionModel.Blocking && !spec.blocking_support {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: el.at,
+            detail: "<${el.tag}> does not support blocking execution (runtime is 'blocking')",
+        }
+    }
     if execution == ExecutionModel.Async && !spec.async_support {
         fail ResolveError {
             kind: ResolveErrorKind.InvalidValue,

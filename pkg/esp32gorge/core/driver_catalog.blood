@@ -17,6 +17,7 @@ pub fn driver_spec(name: str) -> Option<DriverSpec> {
                 version: spec.version.clone(),
                 bus: spec.bus.clone(),
                 addresses: addresses,
+                blocking_support: spec.blocking_support,
                 async_support: spec.async_support,
                 async_feature: spec.async_feature.clone(),
                 init: spec.init.clone(),

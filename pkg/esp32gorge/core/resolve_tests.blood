@@ -1085,6 +1085,44 @@ test "rejects invalid tmp102 bus bindings and addresses" {
     assert wrong_kind == ResolveErrorKind.InvalidValue
 }
 
+test "enforces driver runtime support" {
+    let blocking_gauge = r#"# esp32gorge
+  <project name="gauge" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="100kHz" />
+# devices
+  <bq27220 id="gauge" bus="$i2c0" address="0x55" />
+# services
+"#
+    let raw_blocking = parse(blocking_gauge)?
+    let blocking_kind = try {
+        let _ = resolve(raw_blocking)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert blocking_kind == ResolveErrorKind.InvalidValue
+
+    let async_sensor = r#"# esp32gorge
+  <project name="sensor" chip="esp32c3" runtime="async" />
+  <esp-generate profile="async" />
+# peripherals
+  <i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="100kHz" />
+# devices
+  <sht31 id="env" bus="$i2c0" address="0x44" />
+# services
+"#
+    let raw_async = parse(async_sensor)?
+    let async_kind = try {
+        let _ = resolve(raw_async)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert async_kind == ResolveErrorKind.InvalidValue
+}
+
 test "rejects a device claiming a pin already claimed by a bus" {
     let src = r#"# esp32gorge
   <project name="buses" chip="esp32c3" runtime="blocking" />

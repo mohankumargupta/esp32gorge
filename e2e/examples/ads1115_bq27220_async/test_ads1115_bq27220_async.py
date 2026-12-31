@@ -1,0 +1,11 @@
+def test_ads1115_and_bq27220_share_one_async_bus(dut):
+    dut.expect("ESP-ROM:esp32c3")
+    dut.expect("2nd stage bootloader")
+    dut.expect("Loaded app from partition at offset 0x10000")
+    dut.expect("bq27220 soc=80 mv=3900")
+    dut.expect("ads1115 a0=0mv")
+    dut.espemu.control_command("part gauge input set:charge=15")
+    dut.espemu.control_command("part gauge input set:voltage=3700")
+    dut.espemu.control_command("part adc input set:a0=1000")
+    dut.expect("bq27220 soc=15 mv=3700")
+    dut.expect("ads1115 a0=1000mv")

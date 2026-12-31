@@ -1,0 +1,10 @@
+def test_sht31_and_ads1115_share_one_blocking_bus(dut):
+    dut.expect("ESP-ROM:esp32c3")
+    dut.expect("2nd stage bootloader")
+    dut.expect("Loaded app from partition at offset 0x10000")
+    dut.expect("sht31 t=225 h=450")
+    dut.expect("ads1115 a0=0mv")
+    dut.espemu.control_command("part env input set:temperature=31.5")
+    dut.espemu.control_command("part adc input set:a0=1000")
+    dut.expect("sht31 t=315 h=450")
+    dut.expect("ads1115 a0=1000mv")

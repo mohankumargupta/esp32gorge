@@ -45,6 +45,19 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     )
     .with_address({% if d.address == 68 %}sht31::prelude::DeviceAddr::AD0{% else %}sht31::prelude::DeviceAddr::AD1{% endif %})
     .with_unit(sht31::prelude::TemperatureUnit::Celsius);
+{% elif d.driver == "ads1115" %}
+    let mut {{ d.name }} = embedded_ads111x::ADS111x::new(
+        {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
+        {{ d.address }},
+        embedded_ads111x::ADS111xConfig::default(),
+    )
+    .unwrap();
+    let _ = {{ d.name }}.write_config(None).await;
+{% elif d.driver == "bq27220" %}
+    let {{ d.name }} = bq27220_async::Bq27220::new(
+        {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
+        {{ d.address }},
+    );
 {% else %}
     let {{ d.name }} = tmp1x2::Tmp1x2::new(
         {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
@@ -107,6 +120,19 @@ pub(crate) fn run() -> ! {
     )
     .with_address({% if d.address == 68 %}sht31::prelude::DeviceAddr::AD0{% else %}sht31::prelude::DeviceAddr::AD1{% endif %})
     .with_unit(sht31::prelude::TemperatureUnit::Celsius);
+{% elif d.driver == "ads1115" %}
+    let mut {{ d.name }} = embedded_ads111x::ADS111x::new(
+        {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
+        {{ d.address }},
+        embedded_ads111x::ADS111xConfig::default(),
+    )
+    .unwrap();
+    let _ = {{ d.name }}.write_config(None);
+{% elif d.driver == "bq27220" %}
+    let {{ d.name }} = bq27220_async::Bq27220::new(
+        {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
+        {{ d.address }},
+    );
 {% else %}
     let {{ d.name }} = tmp1x2::Tmp1x2::new(
         {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
