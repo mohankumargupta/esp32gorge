@@ -7,6 +7,21 @@ pub struct ChipSpec {
     pub name: str,
 }
 
+@derive(std.Eq, std.Show)
+pub struct ChipPeripheralCount {
+    pub name: str,
+    pub count: u8,
+}
+
+@derive(std.Eq, std.Show)
+pub struct ChipCapabilities {
+    pub name: str,
+    pub gpio_pins: Vec<u8>,
+    pub strapping_pins: Vec<u8>,
+    pub reserved_pins: Vec<u8>,
+    pub peripheral_counts: Vec<ChipPeripheralCount>,
+}
+
 pub const CHIPS: Vec<str> = [
 {% for chip in chips.available %}
     "{{ chip }}",
@@ -16,5 +31,23 @@ pub const CHIPS: Vec<str> = [
 const CHIP_SPECS: Vec<ChipSpec> = [
 {% for chip in chips.available %}
     ChipSpec { name: "{{ chip }}" },
+{% endfor %}
+]
+
+const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
+{% for chip in chips.available %}
+{% if chip in chip_capabilities %}
+    ChipCapabilities {
+        name: "{{ chip }}",
+        gpio_pins: [{% for pin in chip_capabilities[chip].gpio_pins %}{{ pin }}{% if not loop.last %}, {% endif %}{% endfor %}],
+        strapping_pins: [{% for pin in chip_capabilities[chip].strapping_pins %}{{ pin }}{% if not loop.last %}, {% endif %}{% endfor %}],
+        reserved_pins: [{% for pin in chip_capabilities[chip].reserved_pins %}{{ pin }}{% if not loop.last %}, {% endif %}{% endfor %}],
+        peripheral_counts: [
+{% for item in chip_capabilities[chip].peripheral_counts %}
+            ChipPeripheralCount { name: "{{ item.name }}", count: {{ item.count }} },
+{% endfor %}
+        ],
+    },
+{% endif %}
 {% endfor %}
 ]

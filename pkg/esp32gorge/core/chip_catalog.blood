@@ -1,0 +1,84 @@
+namespace esp32gorge.core
+
+// Read-only accessors over the generated chip capability catalog.
+
+fn copy_capabilities(caps: ChipCapabilities) -> ChipCapabilities {
+    let name = caps.name.clone()
+    let gpio_pins: Vec<u8> = []
+    for pin in caps.gpio_pins {
+        gpio_pins.push(pin)
+    }
+    let strapping_pins: Vec<u8> = []
+    for pin in caps.strapping_pins {
+        strapping_pins.push(pin)
+    }
+    let reserved_pins: Vec<u8> = []
+    for pin in caps.reserved_pins {
+        reserved_pins.push(pin)
+    }
+    let peripheral_counts: Vec<ChipPeripheralCount> = []
+    for item in caps.peripheral_counts {
+        peripheral_counts.push(ChipPeripheralCount {
+            name: item.name.clone(),
+            count: item.count,
+        })
+    }
+    ChipCapabilities {
+        name: name,
+        gpio_pins: gpio_pins,
+        strapping_pins: strapping_pins,
+        reserved_pins: reserved_pins,
+        peripheral_counts: peripheral_counts,
+    }
+}
+
+pub fn chip_capabilities(name: str) -> Option<ChipCapabilities> {
+    let i: u64 = 0
+    while i < CHIP_CAPABILITIES.len() {
+        let caps = CHIP_CAPABILITIES[i]
+        if caps.name == name {
+            return Option.Some(copy_capabilities(caps))
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn chip_gpio_pins(name: str) -> Option<Vec<u8>> {
+    if chip_capabilities(name) is .Some(caps) {
+        return Option.Some(caps.gpio_pins)
+    }
+    Option.None
+}
+
+pub fn chip_has_gpio(name: str, pin: u8) -> bool {
+    if chip_gpio_pins(name) is .Some(pins) {
+        return pins.contains(pin)
+    }
+    false
+}
+
+pub fn chip_strapping_pins(name: str) -> Vec<u8> {
+    if chip_capabilities(name) is .Some(caps) {
+        return caps.strapping_pins
+    }
+    []
+}
+
+pub fn chip_reserved_pins(name: str) -> Vec<u8> {
+    if chip_capabilities(name) is .Some(caps) {
+        return caps.reserved_pins
+    }
+    []
+}
+
+pub fn chip_peripheral_count(name: str, peripheral: str) -> Option<u8> {
+    if chip_capabilities(name) is .Some(caps) {
+        for item in caps.peripheral_counts {
+            if item.name == peripheral {
+                return Option.Some(item.count)
+            }
+        }
+    }
+    Option.None
+}

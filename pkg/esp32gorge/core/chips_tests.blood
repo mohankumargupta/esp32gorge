@@ -1,0 +1,48 @@
+namespace esp32gorge.core
+
+test "loads generated GPIO catalogs for esp32c3 and esp32c6" {
+    let c3 = chip_gpio_pins("esp32c3") ?? []
+    assert c3.len() == 22
+    assert chip_has_gpio("esp32c3", 0u8)
+    assert chip_has_gpio("esp32c3", 21u8)
+    assert !chip_has_gpio("esp32c3", 22u8)
+
+    let c6 = chip_gpio_pins("esp32c6") ?? []
+    assert c6.len() == 31
+    assert chip_has_gpio("esp32c6", 0u8)
+    assert chip_has_gpio("esp32c6", 30u8)
+    assert !chip_has_gpio("esp32c6", 31u8)
+
+    assert chip_gpio_pins("esp32s3").is_none()
+    assert !chip_has_gpio("esp32s3", 0u8)
+}
+
+test "keeps strapping and flash-reserved pin metadata" {
+    assert chip_strapping_pins("esp32c3") == [2u8, 8u8, 9u8]
+    assert chip_reserved_pins("esp32c3") == [
+        11u8, 12u8, 13u8, 14u8, 15u8, 16u8, 17u8,
+    ]
+    assert chip_strapping_pins("esp32c6") == [4u8, 5u8, 8u8, 9u8, 15u8]
+    assert chip_reserved_pins("esp32c6") == [
+        24u8, 25u8, 26u8, 27u8, 28u8, 29u8, 30u8,
+    ]
+    assert chip_strapping_pins("esp32s3") == []
+    assert chip_reserved_pins("esp32s3") == []
+}
+
+test "records peripheral counts per chip" {
+    assert chip_peripheral_count("esp32c3", "uart") == Option.Some(2u8)
+    assert chip_peripheral_count("esp32c3", "i2c") == Option.Some(1u8)
+    assert chip_peripheral_count("esp32c3", "spi") == Option.Some(1u8)
+    assert chip_peripheral_count("esp32c3", "dma") == Option.Some(3u8)
+    assert chip_peripheral_count("esp32c3", "ledc_channels") == Option.Some(6u8)
+    assert chip_peripheral_count("esp32c6", "uart") == Option.Some(2u8)
+    assert chip_peripheral_count("esp32c6", "missing") == Option.None
+    assert chip_peripheral_count("esp32s3", "uart") == Option.None
+}
+
+test "exposes full capability snapshots when cataloged" {
+    assert chip_capabilities("esp32c3").is_some()
+    assert chip_capabilities("esp32c6").is_some()
+    assert chip_capabilities("esp32s3").is_none()
+}
