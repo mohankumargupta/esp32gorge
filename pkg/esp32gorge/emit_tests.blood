@@ -13,6 +13,7 @@ fn sample_plan() -> EspHalPlan {
             InitStep.ConsoleInit { transport: "usb-serial-jtag" },
             InitStep.ConstructContext,
         ],
+        gpio_handles: [],
     }
 }
 
@@ -54,6 +55,7 @@ test "builds minijinja-cli arguments for blocking and embassy" {
             crate_name: "my_project",
             runtime: "blocking",
             console_output: "usb-serial-jtag",
+            gpio_handles_json: "[]",
         },
     )
     assert blocking_args == [
@@ -68,6 +70,8 @@ test "builds minijinja-cli arguments for blocking and embassy" {
         "runtime=blocking",
         "-D",
         "console_output=usb-serial-jtag",
+        "-D",
+        "gpio_handles:=[]",
         "-o",
         "build/src/bin/main.rs",
         "templates/rust_generated/src/bin/main.rs.j2",
@@ -82,6 +86,7 @@ test "builds minijinja-cli arguments for blocking and embassy" {
             crate_name: "my_project",
             runtime: "embassy",
             console_output: "uart",
+            gpio_handles_json: "[]",
         },
     )
     assert embassy_args == [
@@ -96,8 +101,32 @@ test "builds minijinja-cli arguments for blocking and embassy" {
         "runtime=embassy",
         "-D",
         "console_output=uart",
+        "-D",
+        "gpio_handles:=[]",
         "-o",
         "build/src/bin/main.rs",
         "templates/rust_generated/src/bin/main.rs.j2",
     ]
+}
+
+
+test "serializes gpio handles into template JSON" {
+    let plan = EspHalPlan {
+        gpio_handles: [
+            GpioHandlePlan {
+                name: "status",
+                pin: 4,
+                direction: "output",
+                kind: "led",
+            },
+            GpioHandlePlan {
+                name: "mode",
+                pin: 9,
+                direction: "input",
+                kind: "button",
+            },
+        ],
+        ..sample_plan()
+    }
+    assert gpio_handles_json(plan) == "[{\"name\":\"status\",\"pin\":4,\"direction\":\"output\",\"kind\":\"led\"},{\"name\":\"mode\",\"pin\":9,\"direction\":\"input\",\"kind\":\"button\"}]"
 }

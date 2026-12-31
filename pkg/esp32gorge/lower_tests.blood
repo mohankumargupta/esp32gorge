@@ -126,3 +126,117 @@ test "maps every generated esp-generate feature to a capability" {
         assert esp32gorge.core.capability_for_option(feature) is .Some(_)
     }
 }
+
+
+test "lowers led and button handles into gpio init steps and metadata" {
+    let ir = esp32gorge.core.SystemIR {
+        resources: [
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 1 },
+                kind: esp32gorge.core.ResourceKind.Pin(4),
+            },
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 2 },
+                kind: esp32gorge.core.ResourceKind.Pin(9),
+            },
+        ],
+        uses: [
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 1 },
+                owner_id: "status",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 2 },
+                owner_id: "mode",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+        ],
+        app_surface: esp32gorge.core.AppSurface {
+            delay_async: false,
+            handles: [
+                esp32gorge.core.AppHandle {
+                    name: "status",
+                    kind: esp32gorge.core.AppHandleKind.Led,
+                    pin: 4,
+                    direction: esp32gorge.core.GpioDirection.Output,
+                },
+                esp32gorge.core.AppHandle {
+                    name: "mode",
+                    kind: esp32gorge.core.AppHandleKind.Button,
+                    pin: 9,
+                    direction: esp32gorge.core.GpioDirection.Input,
+                },
+            ],
+        },
+        ..minimal_ir()
+    }
+    let plan = lower_esp_hal(ir)
+    assert plan.gpio_handles == [
+        GpioHandlePlan {
+            name: "status",
+            pin: 4,
+            direction: "output",
+            kind: "led",
+        },
+        GpioHandlePlan {
+            name: "mode",
+            pin: 9,
+            direction: "input",
+            kind: "button",
+        },
+    ]
+    assert plan.init_steps == [
+        InitStep.HalInit { cpu_clock_max: true },
+        InitStep.ConsoleInit { transport: "usb-serial-jtag" },
+        InitStep.GpioInit { name: "status", pin: 4, direction: "output" },
+        InitStep.GpioInit { name: "mode", pin: 9, direction: "input" },
+        InitStep.ConstructContext,
+    ]
+}
+
+test "orders raw gpio initialization after async RTOS start" {
+    let ir = esp32gorge.core.SystemIR {
+        resources: [
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 1 },
+                kind: esp32gorge.core.ResourceKind.Pin(6),
+            },
+        ],
+        uses: [
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 1 },
+                owner_id: "scope",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+        ],
+        app_surface: esp32gorge.core.AppSurface {
+            delay_async: true,
+            handles: [
+                esp32gorge.core.AppHandle {
+                    name: "scope",
+                    kind: esp32gorge.core.AppHandleKind.RawPin,
+                    pin: 6,
+                    direction: esp32gorge.core.GpioDirection.Input,
+                },
+            ],
+        },
+        ..helloworld_ir()
+    }
+    let plan = lower_esp_hal(ir)
+    assert plan.gpio_handles == [
+        GpioHandlePlan {
+            name: "scope",
+            pin: 6,
+            direction: "input",
+            kind: "raw",
+        },
+    ]
+    assert plan.init_steps == [
+        InitStep.HalInit { cpu_clock_max: true },
+        InitStep.ConsoleInit { transport: "uart" },
+        InitStep.RtosStart { timer: "TIMG0" },
+        InitStep.GpioInit { name: "scope", pin: 6, direction: "input" },
+        InitStep.ConstructContext,
+    ]
+}

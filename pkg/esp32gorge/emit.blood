@@ -19,6 +19,7 @@ pub struct TemplateVars {
     pub crate_name: view str,
     pub runtime: view str,
     pub console_output: view str,
+    pub gpio_handles_json: view str,
 }
 
 fn esp_generate_args(plan: EspHalPlan, stage_root: str) -> Vec<str> {
@@ -45,6 +46,18 @@ fn template_output_rel(rel: str) -> Option<str> {
     }
 }
 
+fn gpio_handles_json(plan: EspHalPlan) -> str {
+    let json = "["
+    let first = true
+    for handle in plan.gpio_handles {
+        let separator = if first { "" } else { "," }
+        first = false
+        json.push("${separator}{\"name\":\"${handle.name}\",\"pin\":${handle.pin},\"direction\":\"${handle.direction}\",\"kind\":\"${handle.kind}\"}")
+    }
+    json.push("]")
+    json
+}
+
 fn minijinja_args(paths: TemplatePaths, vars: TemplateVars) -> Vec<str> {
     [
         "--autoescape",
@@ -58,6 +71,8 @@ fn minijinja_args(paths: TemplatePaths, vars: TemplateVars) -> Vec<str> {
         "runtime=${vars.runtime}",
         "-D",
         "console_output=${vars.console_output}",
+        "-D",
+        "gpio_handles:=${vars.gpio_handles_json}",
         "-o",
         paths.dest_path.clone(),
         paths.template_path.clone(),
@@ -142,6 +157,7 @@ fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
     let crate_name = plan.crate_name.clone()
     let runtime = plan.runtime.clone()
     let console_output = plan.console_output.clone()
+    let gpio_handles_json = gpio_handles_json(plan)
     let args = esp_generate_args(plan, stage_root)
     let cmd = std.sys.Command {
         args: args,
@@ -194,6 +210,7 @@ fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
                     crate_name: crate_name,
                     runtime: runtime,
                     console_output: console_output,
+                    gpio_handles_json: gpio_handles_json,
                 },
             ),
             ..std.sys.command("minijinja-cli")

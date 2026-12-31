@@ -9,7 +9,16 @@ pub enum InitStep {
     HalInit { cpu_clock_max: bool },
     ConsoleInit { transport: str },
     RtosStart { timer: str },
+    GpioInit { name: str, pin: u8, direction: str },
     ConstructContext,
+}
+
+@derive(std.Eq, std.Show)
+pub struct GpioHandlePlan {
+    pub name: str,
+    pub pin: u8,
+    pub direction: str,
+    pub kind: str,
 }
 
 @derive(std.Eq, std.Show)
@@ -21,6 +30,7 @@ pub struct EspHalPlan {
     pub console_output: str,
     pub esp_generate_options: Vec<str>,
     pub init_steps: Vec<InitStep>,
+    pub gpio_handles: Vec<GpioHandlePlan>,
 }
 
 fn options_from_capabilities(capabilities: Vec<esp32gorge.core.Capability>) -> Vec<str> {
@@ -61,9 +71,38 @@ fn plan_console_output(console: esp32gorge.core.ConsoleTransport) -> str {
     }
 }
 
+fn plan_direction(direction: esp32gorge.core.GpioDirection) -> str {
+    match direction {
+        esp32gorge.core.GpioDirection.Input => "input",
+        esp32gorge.core.GpioDirection.Output => "output",
+    }
+}
+
+fn plan_handle_kind(kind: esp32gorge.core.AppHandleKind) -> str {
+    match kind {
+        esp32gorge.core.AppHandleKind.Led => "led",
+        esp32gorge.core.AppHandleKind.Button => "button",
+        esp32gorge.core.AppHandleKind.RawPin => "raw",
+    }
+}
+
+fn plan_gpio_handles(ir: esp32gorge.core.SystemIR) -> Vec<GpioHandlePlan> {
+    let handles: Vec<GpioHandlePlan> = []
+    for handle in ir.app_surface.handles {
+        handles.push(GpioHandlePlan {
+            name: handle.name.clone(),
+            pin: handle.pin,
+            direction: plan_direction(handle.direction),
+            kind: plan_handle_kind(handle.kind),
+        })
+    }
+    handles
+}
+
 fn plan_init_steps(
     execution: esp32gorge.core.ExecutionModel,
     console_output: str,
+    gpio_handles: Vec<GpioHandlePlan>,
 ) -> Vec<InitStep> {
     let steps: Vec<InitStep> = [
         InitStep.HalInit { cpu_clock_max: true },
@@ -72,6 +111,13 @@ fn plan_init_steps(
     if execution == esp32gorge.core.ExecutionModel.Async {
         steps.push(InitStep.RtosStart { timer: "TIMG0" })
     }
+    for handle in gpio_handles {
+        steps.push(InitStep.GpioInit {
+            name: handle.name.clone(),
+            pin: handle.pin,
+            direction: handle.direction.clone(),
+        })
+    }
     steps.push(InitStep.ConstructContext)
     steps
 }
@@ -79,6 +125,7 @@ fn plan_init_steps(
 pub fn lower_esp_hal(ir: esp32gorge.core.SystemIR) -> EspHalPlan {
     let runtime = plan_runtime(ir.execution)
     let console_output = plan_console_output(ir.console)
+    let gpio_handles = plan_gpio_handles(ir)
     EspHalPlan {
         package_name: ir.name.clone(),
         crate_name: ir.name.replace("-", "_"),
@@ -86,6 +133,7 @@ pub fn lower_esp_hal(ir: esp32gorge.core.SystemIR) -> EspHalPlan {
         runtime: runtime,
         console_output: console_output.clone(),
         esp_generate_options: plan_esp_generate_options(ir),
-        init_steps: plan_init_steps(ir.execution, console_output),
+        init_steps: plan_init_steps(ir.execution, console_output, gpio_handles),
+        gpio_handles: gpio_handles,
     }
 }
