@@ -1,0 +1,189 @@
+namespace esp32gorge.core
+
+// Stage 2 semantic IR: a backend-agnostic model of system intent, physical
+// resources, and their ownership. This file stays pure (`caps: []`) and must
+// not mention any concrete HAL, runtime, or code-generation tool.
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ExecutionModel {
+    Blocking,
+    Async,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ConsoleTransport {
+    Uart,
+    UsbSerial,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum Capability {
+    AsyncExecutor,
+    Alloc,
+    Wifi,
+    Ble,
+    Logging,
+    Defmt,
+    Backtrace,
+    PanicRtt,
+    ProbeRs,
+    EmbeddedTest,
+    StackSmashingProtection,
+    UnstableHal,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub struct ResourceId {
+    pub value: u64,
+}
+
+@derive(std.Eq, std.Show)
+pub enum ResourceKind {
+    Pin(u8),
+    Peripheral(str),
+    DmaChannel(u8),
+}
+
+@derive(std.Eq, std.Show)
+pub struct ResourceDecl {
+    pub id: ResourceId,
+    pub kind: ResourceKind,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum OwnershipMode {
+    Exclusive,
+    Shared,
+}
+
+@derive(std.Eq, std.Show)
+pub struct ResourceUse {
+    pub resource_id: ResourceId,
+    pub owner_id: str,
+    pub mode: OwnershipMode,
+}
+
+@derive(std.Eq, std.Show)
+pub struct AppHandle {
+    pub name: str,
+}
+
+@derive(std.Eq, std.Show)
+pub struct AppSurface {
+    pub delay_async: bool,
+    pub handles: Vec<AppHandle>,
+}
+
+// Backend-specific escape hatches are quarantined here so the rest of
+// SystemIR remains independent of any code generator.
+@derive(std.Eq, std.Show)
+pub struct BackendHints {
+    pub esp_generate_profile: Option<str>,
+    pub esp_generate_options: Vec<str>,
+}
+
+@derive(std.Eq, std.Show)
+pub struct SystemIR {
+    pub name: str,
+    pub title: Vec<str>,
+    pub chip: ChipSpec,
+    pub execution: ExecutionModel,
+    pub console: ConsoleTransport,
+    pub capabilities: Vec<Capability>,
+    pub resources: Vec<ResourceDecl>,
+    pub uses: Vec<ResourceUse>,
+    pub app_surface: AppSurface,
+    pub backend_hints: BackendHints,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum IrErrorKind {
+    MissingCapability,
+    UnknownResource,
+    DuplicateExclusive,
+    ConflictingOwnership,
+    UnshareableResource,
+}
+
+@derive(std.Eq, std.Show)
+pub struct IrError {
+    pub kind: IrErrorKind,
+    pub detail: str,
+}
+
+fn resource_exists(ir: SystemIR, id: ResourceId) -> bool {
+    for decl in ir.resources {
+        if decl.id == id {
+            return true
+        }
+    }
+    false
+}
+
+fn is_shareable(kind: ResourceKind) -> bool {
+    match kind {
+        ResourceKind.Pin(_) => false,
+        ResourceKind.Peripheral(_) => true,
+        ResourceKind.DmaChannel(_) => false,
+    }
+}
+
+fn resource_is_shareable(ir: SystemIR, id: ResourceId) -> bool {
+    for decl in ir.resources {
+        if decl.id == id {
+            return is_shareable(decl.kind)
+        }
+    }
+    false
+}
+
+pub fn validate_ir(ir: SystemIR) -> () fails { IrError } {
+    if ir.execution == ExecutionModel.Async
+        && !ir.capabilities.contains(Capability.AsyncExecutor)
+    {
+        fail IrError {
+            kind: IrErrorKind.MissingCapability,
+            detail: "async execution requires the AsyncExecutor capability",
+        }
+    }
+
+    let i: u64 = 0
+    while i < ir.uses.len() {
+        let use_i = ir.uses[i]
+        if !resource_exists(ir, use_i.resource_id) {
+            fail IrError {
+                kind: IrErrorKind.UnknownResource,
+                detail: "resource ${use_i.resource_id.value} used by '${use_i.owner_id}' is not declared",
+            }
+        }
+        if use_i.mode == OwnershipMode.Shared && !resource_is_shareable(ir, use_i.resource_id) {
+            fail IrError {
+                kind: IrErrorKind.UnshareableResource,
+                detail: "resource ${use_i.resource_id.value} used by '${use_i.owner_id}' cannot be shared",
+            }
+        }
+
+        let j: u64 = 0
+        while j < i {
+            let use_j = ir.uses[j]
+            if use_i.resource_id == use_j.resource_id {
+                if use_i.mode == OwnershipMode.Exclusive
+                    && use_j.mode == OwnershipMode.Exclusive
+                {
+                    fail IrError {
+                        kind: IrErrorKind.DuplicateExclusive,
+                        detail: "resource ${use_i.resource_id.value} consumed exclusively by both '${use_j.owner_id}' and '${use_i.owner_id}'",
+                    }
+                }
+                if use_i.mode != use_j.mode {
+                    fail IrError {
+                        kind: IrErrorKind.ConflictingOwnership,
+                        detail: "resource ${use_i.resource_id.value} used both exclusively and shared",
+                    }
+                }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}

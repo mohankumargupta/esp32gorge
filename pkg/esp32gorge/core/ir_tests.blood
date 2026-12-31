@@ -1,0 +1,213 @@
+namespace esp32gorge.core
+
+fn rid(value: u64) -> ResourceId {
+    ResourceId { value: value }
+}
+
+fn minimal_ir() -> SystemIR {
+    SystemIR {
+        name: "minimal",
+        title: ["MINIMAL EXAMPLE"],
+        chip: ChipSpec { name: "esp32c3" },
+        execution: ExecutionModel.Blocking,
+        console: ConsoleTransport.UsbSerial,
+        capabilities: [
+            Capability.UnstableHal,
+            Capability.Logging,
+            Capability.Backtrace,
+        ],
+        resources: [],
+        uses: [],
+        app_surface: AppSurface {
+            delay_async: false,
+            handles: [],
+        },
+        backend_hints: BackendHints {
+            esp_generate_profile: Option.Some("minimal"),
+            esp_generate_options: ["unstable-hal", "log", "esp-backtrace"],
+        },
+    }
+}
+
+fn async_ir() -> SystemIR {
+    SystemIR {
+        execution: ExecutionModel.Async,
+        capabilities: [
+            Capability.UnstableHal,
+            Capability.Logging,
+            Capability.Backtrace,
+            Capability.AsyncExecutor,
+        ],
+        app_surface: AppSurface {
+            delay_async: true,
+            handles: [],
+        },
+        backend_hints: BackendHints {
+            esp_generate_profile: Option.Some("embassy"),
+            esp_generate_options: [
+                "unstable-hal",
+                "log",
+                "esp-backtrace",
+                "embassy",
+            ],
+        },
+        ..minimal_ir()
+    }
+}
+
+test "accepts a valid minimal blocking IR" {
+    let ir = minimal_ir()
+    assert ir.execution == ExecutionModel.Blocking
+    assert ir.console == ConsoleTransport.UsbSerial
+    assert !ir.app_surface.delay_async
+    assert ir.resources == []
+    assert ir.uses == []
+    validate_ir(ir)?
+}
+
+test "accepts a valid async embassy IR" {
+    let ir = async_ir()
+    assert ir.execution == ExecutionModel.Async
+    assert ir.app_surface.delay_async
+    assert ir.capabilities.contains(Capability.AsyncExecutor)
+    validate_ir(ir)?
+}
+
+test "rejects async execution without the AsyncExecutor capability" {
+    let ir = SystemIR {
+        capabilities: [
+            Capability.UnstableHal,
+            Capability.Logging,
+            Capability.Backtrace,
+        ],
+        ..async_ir()
+    }
+    let kind = try {
+        validate_ir(ir)?
+        IrErrorKind.UnknownResource
+    } catch {
+        IrError { kind, .. } => kind
+    }
+    assert kind == IrErrorKind.MissingCapability
+}
+
+test "rejects duplicate exclusive ownership of a resource" {
+    let ir = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(2) },
+        ],
+        uses: [
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "led",
+                mode: OwnershipMode.Exclusive,
+            },
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "button",
+                mode: OwnershipMode.Exclusive,
+            },
+        ],
+        ..minimal_ir()
+    }
+    let kind = try {
+        validate_ir(ir)?
+        IrErrorKind.UnknownResource
+    } catch {
+        IrError { kind, .. } => kind
+    }
+    assert kind == IrErrorKind.DuplicateExclusive
+}
+
+test "rejects a resource used both exclusively and shared" {
+    let ir = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Peripheral("i2c0") },
+        ],
+        uses: [
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "sensor_a",
+                mode: OwnershipMode.Exclusive,
+            },
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "sensor_b",
+                mode: OwnershipMode.Shared,
+            },
+        ],
+        ..minimal_ir()
+    }
+    let kind = try {
+        validate_ir(ir)?
+        IrErrorKind.UnknownResource
+    } catch {
+        IrError { kind, .. } => kind
+    }
+    assert kind == IrErrorKind.ConflictingOwnership
+}
+
+test "rejects shared ownership of a raw pin" {
+    let ir = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(4) },
+        ],
+        uses: [
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "led",
+                mode: OwnershipMode.Shared,
+            },
+        ],
+        ..minimal_ir()
+    }
+    let kind = try {
+        validate_ir(ir)?
+        IrErrorKind.UnknownResource
+    } catch {
+        IrError { kind, .. } => kind
+    }
+    assert kind == IrErrorKind.UnshareableResource
+}
+
+test "rejects a use of an undeclared resource" {
+    let ir = SystemIR {
+        uses: [
+            ResourceUse {
+                resource_id: rid(9),
+                owner_id: "led",
+                mode: OwnershipMode.Exclusive,
+            },
+        ],
+        ..minimal_ir()
+    }
+    let kind = try {
+        validate_ir(ir)?
+        IrErrorKind.MissingCapability
+    } catch {
+        IrError { kind, .. } => kind
+    }
+    assert kind == IrErrorKind.UnknownResource
+}
+
+test "allows multiple shared uses of a shareable peripheral" {
+    let ir = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Peripheral("i2c0") },
+        ],
+        uses: [
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "sensor_a",
+                mode: OwnershipMode.Shared,
+            },
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "sensor_b",
+                mode: OwnershipMode.Shared,
+            },
+        ],
+        ..minimal_ir()
+    }
+    validate_ir(ir)?
+}
