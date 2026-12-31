@@ -38,4 +38,10 @@ e2e-venv:
 e2e: generate e2e-venv
     .venv/bin/pytest e2e
 
+e2e-example example: e2e-venv
+    .venv/bin/pytest e2e/test_examples.py -k {{example}}
+
+e2e-case case: e2e-venv
+    .venv/bin/pytest e2e/examples/{{case}}
+
 

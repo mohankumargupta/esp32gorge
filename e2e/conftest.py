@@ -113,6 +113,12 @@ def case_dir(request):
 def espemu_extra_args(request):
     board = Path(request.path).resolve().parent / "board.json"
     if not board.is_file():
+        callspec = getattr(request.node, "callspec", None)
+        params = getattr(callspec, "params", {}) if callspec else {}
+        example = params.get("case_dir")
+        if example is not None:
+            board = EXAMPLE_TESTS_DIR / Path(example).name / "board.json"
+    if not board.is_file():
         return None
     return f"--cosim-board {board}"
 
