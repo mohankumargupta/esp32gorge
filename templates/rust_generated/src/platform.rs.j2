@@ -38,10 +38,19 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
 {% endif %}
 {% endfor %}
 {% for d in devices %}
+{% if d.driver == "sht31" %}
+    let {{ d.name }} = sht31::prelude::SHT31::new(
+        {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
+        esp_hal::delay::Delay::new(),
+    )
+    .with_address({% if d.address == 68 %}sht31::prelude::DeviceAddr::AD0{% else %}sht31::prelude::DeviceAddr::AD1{% endif %})
+    .with_unit(sht31::prelude::TemperatureUnit::Celsius);
+{% else %}
     let {{ d.name }} = tmp1x2::Tmp1x2::new(
         {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
         {% if d.address == 72 %}tmp1x2::SlaveAddr::Default{% elif d.address == 73 %}tmp1x2::SlaveAddr::Alternative(false, true){% elif d.address == 74 %}tmp1x2::SlaveAddr::Alternative(true, false){% else %}tmp1x2::SlaveAddr::Alternative(true, true){% endif %},
     );
+{% endif %}
 {% endfor %}
 {% if gpio_handles | length > 0 %}
 {% for h in gpio_handles %}
@@ -91,10 +100,19 @@ pub(crate) fn run() -> ! {
 {% endif %}
 {% endfor %}
 {% for d in devices %}
+{% if d.driver == "sht31" %}
+    let {{ d.name }} = sht31::prelude::SHT31::new(
+        {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
+        esp_hal::delay::Delay::new(),
+    )
+    .with_address({% if d.address == 68 %}sht31::prelude::DeviceAddr::AD0{% else %}sht31::prelude::DeviceAddr::AD1{% endif %})
+    .with_unit(sht31::prelude::TemperatureUnit::Celsius);
+{% else %}
     let {{ d.name }} = tmp1x2::Tmp1x2::new(
         {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
         {% if d.address == 72 %}tmp1x2::SlaveAddr::Default{% elif d.address == 73 %}tmp1x2::SlaveAddr::Alternative(false, true){% elif d.address == 74 %}tmp1x2::SlaveAddr::Alternative(true, false){% else %}tmp1x2::SlaveAddr::Alternative(true, true){% endif %},
     );
+{% endif %}
 {% endfor %}
 {% if gpio_handles | length > 0 %}
 {% for h in gpio_handles %}

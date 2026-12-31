@@ -1,0 +1,9 @@
+device	crates_io_drivers	bus
+sht31	sht31, embedded-sht3x	I2C
+dht22	dht-embedded	GPIO (Single-wire)
+ws2812	ws2812-spi	GPIO (Single-wire waveform)
+ssd1306	ssd1306	I2C
+co5300	display-driver-co5300	SPI / QSPI
+es8311	oxstack-drivers	I2C
+bmi270	bmi270	I2C
+bq27220	bq27220-async	I2C

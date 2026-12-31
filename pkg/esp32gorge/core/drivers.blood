@@ -25,4 +25,14 @@ const DRIVER_SPECS: Vec<DriverSpec> = [
         async_feature: "async",
         init: "tmp1x2",
     },
+    DriverSpec {
+        name: "sht31",
+        crate_name: "sht31",
+        version: "0.3.3",
+        bus: "i2c",
+        addresses: [68, 69],
+        async_support: false,
+        async_feature: "",
+        init: "sht31",
+    },
 ]

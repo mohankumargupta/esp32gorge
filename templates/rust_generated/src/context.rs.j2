@@ -35,6 +35,13 @@ impl Delay {
 #[allow(unused_imports)]
 use esp_hal::gpio::{Input, Output};
 {% endif %}
+{% macro device_type(d) -%}
+{% if d.driver == "sht31" -%}
+sht31::prelude::SHT31<sht31::prelude::SimpleSingleShot<esp_hal::delay::Delay>, {% if runtime == "embassy" %}{% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>{% else %}esp_hal::i2c::master::I2c<'static, esp_hal::Async>{% endif %}{% else %}{% if d.shared %}embedded_hal_bus::i2c::RefCellDevice<'static, esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>{% else %}esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>{% endif %}{% endif %}>
+{% else -%}
+tmp1x2::Tmp1x2<{% if runtime == "embassy" %}{% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>{% else %}esp_hal::i2c::master::I2c<'static, esp_hal::Async>{% endif %}{% else %}{% if d.shared %}embedded_hal_bus::i2c::RefCellDevice<'static, esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>{% else %}esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>{% endif %}{% endif %}, tmp1x2::marker::mode::Continuous>
+{% endif -%}
+{% endmacro %}
 
 pub struct Context {
     delay: Delay,
@@ -42,7 +49,7 @@ pub struct Context {
     {{ h.name }}: {% if h.direction == "output" %}Output{% else %}Input{% endif %}<'static>,
 {% endfor %}
 {% for d in devices %}
-    {{ d.name }}: tmp1x2::Tmp1x2<{% if runtime == "embassy" %}{% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>{% else %}esp_hal::i2c::master::I2c<'static, esp_hal::Async>{% endif %}{% else %}{% if d.shared %}embedded_hal_bus::i2c::RefCellDevice<'static, esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>{% else %}esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>{% endif %}{% endif %}, tmp1x2::marker::mode::Continuous>,
+    {{ d.name }}: {{ device_type(d) }},
 {% endfor %}
 }
 
@@ -59,7 +66,7 @@ impl Context {
         {{ h.name }}: {% if h.direction == "output" %}Output{% else %}Input{% endif %}<'static>,
 {% endfor %}
 {% for d in devices %}
-        {{ d.name }}: tmp1x2::Tmp1x2<{% if runtime == "embassy" %}{% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>{% else %}esp_hal::i2c::master::I2c<'static, esp_hal::Async>{% endif %}{% else %}{% if d.shared %}embedded_hal_bus::i2c::RefCellDevice<'static, esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>{% else %}esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>{% endif %}{% endif %}, tmp1x2::marker::mode::Continuous>,
+        {{ d.name }}: {{ device_type(d) }},
 {% endfor %}
     ) -> Self {
         Self {
@@ -85,7 +92,7 @@ impl Context {
 {% endfor %}
 {% for d in devices %}
 
-    pub fn {{ d.name }}(&mut self) -> &mut tmp1x2::Tmp1x2<{% if runtime == "embassy" %}{% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>{% else %}esp_hal::i2c::master::I2c<'static, esp_hal::Async>{% endif %}{% else %}{% if d.shared %}embedded_hal_bus::i2c::RefCellDevice<'static, esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>{% else %}esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>{% endif %}{% endif %}, tmp1x2::marker::mode::Continuous> {
+    pub fn {{ d.name }}(&mut self) -> &mut {{ device_type(d) }} {
         &mut self.{{ d.name }}
     }
 {% endfor %}

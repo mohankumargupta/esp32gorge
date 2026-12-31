@@ -17,3 +17,12 @@ addresses = [72, 73, 74, 75]
 async = true
 async_feature = "async"
 init = "tmp1x2"
+
+[drivers.sht31]
+crate = "sht31"
+version = "0.3.3"
+bus = "i2c"
+addresses = [68, 69]
+async = false
+async_feature = ""
+init = "sht31"

@@ -321,7 +321,7 @@ Devices from [`data/drivers/manifest.toml`](../data/drivers/manifest.toml) are b
 
 - `id`, `bus`, and `address` are required.
 - `bus` must reference a bus in `# peripherals` whose kind matches the driver manifest.
-- `address` must be valid for the driver (TMP102 accepts `0x48`–`0x4B`).
+- `address` must be valid for the driver (TMP102 accepts `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`).
 - A device requires a driver that supports the project runtime (async requires async driver support).
 - Each device adds its driver crate to the generated `Cargo.toml`, plus shared-bus wrapper crates when a bus is shared.
 - The device is exposed on `Context` as `ctx.<id>()`.

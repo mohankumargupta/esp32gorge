@@ -1,0 +1,18 @@
+====================
+SHT31 SINGLE EXAMPLE
+====================
+
+# esp32gorge
+  <project name="sht31_single"
+           chip="esp32c3"
+           runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="uart" />
+
+# peripherals
+  <i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+
+# devices
+  <sht31 id="env" bus="$i2c0" address="0x44" />
+
+# services

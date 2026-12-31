@@ -110,6 +110,14 @@ def case_dir(request):
 
 
 @pytest.fixture
+def espemu_extra_args(request):
+    board = Path(request.path).resolve().parent / "board.json"
+    if not board.is_file():
+        return None
+    return f"--cosim-board {board}"
+
+
+@pytest.fixture
 def espemu_image_path(case_dir):
     return str(_build_firmware(case_dir).image_path)
 
