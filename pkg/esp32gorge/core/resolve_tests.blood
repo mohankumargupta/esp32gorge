@@ -750,3 +750,26 @@ test "rejects unknown peripheral elements" {
     }
     assert kind == ResolveErrorKind.UnknownElement
 }
+
+test "rejects two gpio peripherals claiming the same pin" {
+    let src = r#"# esp32gorge
+  <project name="blink" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <gpio id="led" pin="4" />
+  <gpio id="button" pin="4" />
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let result = try {
+        let _ = resolve(raw)?
+        ResolveError { kind: ResolveErrorKind.UnknownElement, at: SourcePos { line: 1, column: 1 }, detail: "" }
+    } catch {
+        ResolveError { kind, at, detail } => ResolveError { kind: kind, at: at, detail: detail },
+    }
+    assert result.kind == ResolveErrorKind.InvalidValue
+    assert result.detail.contains("GPIO pin 4")
+    assert result.detail.contains("led")
+    assert result.detail.contains("button")
+}

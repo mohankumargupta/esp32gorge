@@ -139,6 +139,40 @@ fn resource_is_shareable(ir: SystemIR, id: ResourceId) -> bool {
     false
 }
 
+fn describe_resource(kind: ResourceKind) -> str {
+    match kind {
+        ResourceKind.Pin(pin) => "GPIO pin ${pin}",
+        ResourceKind.Peripheral(name) => "peripheral '${name}'",
+        ResourceKind.DmaChannel(channel) => "DMA channel ${channel}",
+    }
+}
+
+fn describe_resource_by_id(ir: SystemIR, id: ResourceId) -> str {
+    for decl in ir.resources {
+        if decl.id == id {
+            return describe_resource(decl.kind)
+        }
+    }
+    "resource ${id.value}"
+}
+
+fn validate_resource_declarations(ir: SystemIR) -> () fails { IrError } {
+    let i: u64 = 0
+    while i < ir.resources.len() {
+        let j: u64 = 0
+        while j < i {
+            if ir.resources[i].kind == ir.resources[j].kind {
+                fail IrError {
+                    kind: IrErrorKind.DuplicateExclusive,
+                    detail: "${describe_resource(ir.resources[i].kind)} is declared more than once",
+                }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
 fn validate_pin_resources(ir: SystemIR) -> () fails { IrError } {
     for decl in ir.resources {
         match decl.kind {
@@ -181,6 +215,7 @@ pub fn validate_ir(ir: SystemIR) -> () fails { IrError } {
         }
     }
 
+    validate_resource_declarations(ir)?
     validate_pin_resources(ir)?
 
     let i: u64 = 0
@@ -208,7 +243,7 @@ pub fn validate_ir(ir: SystemIR) -> () fails { IrError } {
                 {
                     fail IrError {
                         kind: IrErrorKind.DuplicateExclusive,
-                        detail: "resource ${use_i.resource_id.value} consumed exclusively by both '${use_j.owner_id}' and '${use_i.owner_id}'",
+                        detail: "${describe_resource_by_id(ir, use_i.resource_id)} consumed exclusively by both '${use_j.owner_id}' and '${use_i.owner_id}'",
                     }
                 }
                 if use_i.mode != use_j.mode {

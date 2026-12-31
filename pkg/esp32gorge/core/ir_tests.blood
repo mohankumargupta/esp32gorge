@@ -303,3 +303,52 @@ test "rejects pin resources for chips without a pin catalog" {
     assert result.detail.contains("esp32s3")
     assert result.detail.contains("no pin catalog")
 }
+
+test "rejects duplicate physical resource declarations" {
+    let ir = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(4) },
+            ResourceDecl { id: rid(2), kind: ResourceKind.Pin(4) },
+        ],
+        ..minimal_ir()
+    }
+    let result = try {
+        validate_ir(ir)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert result.kind == IrErrorKind.DuplicateExclusive
+    assert result.detail.contains("4")
+}
+
+test "names both owners and the pin when rejecting a duplicate pin claim" {
+    let ir = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(4) },
+        ],
+        uses: [
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "led",
+                mode: OwnershipMode.Exclusive,
+            },
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "button",
+                mode: OwnershipMode.Exclusive,
+            },
+        ],
+        ..minimal_ir()
+    }
+    let result = try {
+        validate_ir(ir)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert result.kind == IrErrorKind.DuplicateExclusive
+    assert result.detail.contains("GPIO pin 4")
+    assert result.detail.contains("led")
+    assert result.detail.contains("button")
+}
