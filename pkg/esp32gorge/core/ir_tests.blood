@@ -230,3 +230,76 @@ test "allows multiple shared uses of a shareable peripheral" {
     }
     validate_ir(ir)?
 }
+
+test "accepts pins present in the target chip catalog" {
+    let c3 = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(21) },
+        ],
+        ..minimal_ir()
+    }
+    validate_ir(c3)?
+
+    let c6 = SystemIR {
+        chip: ChipSpec { name: "esp32c6" },
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(30) },
+        ],
+        ..minimal_ir()
+    }
+    validate_ir(c6)?
+}
+
+test "rejects a GPIO pin outside the target chip catalog" {
+    let ir = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(22) },
+        ],
+        ..minimal_ir()
+    }
+    let result = try {
+        validate_ir(ir)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert result.kind == IrErrorKind.UnknownPin
+    assert result.detail.contains("22")
+    assert result.detail.contains("esp32c3")
+
+    let c6 = SystemIR {
+        chip: ChipSpec { name: "esp32c6" },
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(31) },
+        ],
+        ..minimal_ir()
+    }
+    let c6_result = try {
+        validate_ir(c6)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert c6_result.kind == IrErrorKind.UnknownPin
+    assert c6_result.detail.contains("31")
+    assert c6_result.detail.contains("esp32c6")
+}
+
+test "rejects pin resources for chips without a pin catalog" {
+    let ir = SystemIR {
+        chip: ChipSpec { name: "esp32s3" },
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(4) },
+        ],
+        ..minimal_ir()
+    }
+    let result = try {
+        validate_ir(ir)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert result.kind == IrErrorKind.UnknownPin
+    assert result.detail.contains("esp32s3")
+    assert result.detail.contains("no pin catalog")
+}

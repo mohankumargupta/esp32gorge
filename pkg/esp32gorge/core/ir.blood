@@ -100,6 +100,7 @@ pub struct SystemIR {
 pub enum IrErrorKind {
     MissingCapability,
     ConflictingCapability,
+    UnknownPin,
     UnknownResource,
     DuplicateExclusive,
     ConflictingOwnership,
@@ -138,6 +139,30 @@ fn resource_is_shareable(ir: SystemIR, id: ResourceId) -> bool {
     false
 }
 
+fn validate_pin_resources(ir: SystemIR) -> () fails { IrError } {
+    for decl in ir.resources {
+        match decl.kind {
+            ResourceKind.Pin(pin) => {
+                if chip_gpio_pins(ir.chip.name) is .Some(pins) {
+                    if !pins.contains(pin) {
+                        fail IrError {
+                            kind: IrErrorKind.UnknownPin,
+                            detail: "GPIO pin ${pin} is not available on chip '${ir.chip.name}'",
+                        }
+                    }
+                } else {
+                    fail IrError {
+                        kind: IrErrorKind.UnknownPin,
+                        detail: "GPIO pin ${pin} cannot be validated: chip '${ir.chip.name}' has no pin catalog",
+                    }
+                }
+            },
+            ResourceKind.Peripheral(_) => {},
+            ResourceKind.DmaChannel(_) => {},
+        }
+    }
+}
+
 pub fn validate_ir(ir: SystemIR) -> () fails { IrError } {
     if ir.execution == ExecutionModel.Async
         && !ir.capabilities.contains(Capability.AsyncExecutor)
@@ -155,6 +180,8 @@ pub fn validate_ir(ir: SystemIR) -> () fails { IrError } {
             detail: "blocking execution cannot enable the AsyncExecutor capability",
         }
     }
+
+    validate_pin_resources(ir)?
 
     let i: u64 = 0
     while i < ir.uses.len() {
