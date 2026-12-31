@@ -14,6 +14,8 @@ pub enum ResolveErrorKind {
     DuplicateAttribute,
     UnknownAttribute,
     InvalidValue,
+    DuplicateId,
+    UnknownReference,
     UnknownChip,
     UnknownRuntime,
     UnknownProfile,
@@ -24,6 +26,192 @@ pub struct ResolveError {
     pub kind: ResolveErrorKind,
     pub at: SourcePos,
     pub detail: str,
+}
+
+@derive(std.Eq, std.Show)
+struct SymbolEntry {
+    id: str,
+    tag: str,
+    section: str,
+    resource_id: Option<ResourceId>,
+}
+
+fn is_identifier(name: str) -> bool {
+    if name.is_empty() {
+        return false
+    }
+    let first = name.byte(0)
+    let start_ok = (first >= 0x41u8 && first <= 0x5Au8)
+        || (first >= 0x61u8 && first <= 0x7Au8)
+        || first == 0x5Fu8
+    if !start_ok {
+        return false
+    }
+    let i: u64 = 1
+    while i < name.len() {
+        let b = name.byte(i)
+        let ok = (b >= 0x41u8 && b <= 0x5Au8)
+            || (b >= 0x61u8 && b <= 0x7Au8)
+            || (b >= 0x30u8 && b <= 0x39u8)
+            || b == 0x5Fu8
+            || b == 0x2Du8
+        if !ok {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+fn find_symbol(symbols: Vec<SymbolEntry>, id: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < symbols.len() {
+        if symbols[i].id == id {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+fn build_symbols(raw: RawESP32Project) -> Vec<SymbolEntry> fails { ResolveError } {
+    let symbols: Vec<SymbolEntry> = []
+    for section in raw.sections {
+        for el in section.elements {
+            for attr in el.attributes {
+                if attr.name == "id" {
+                    if attr.is_list {
+                        fail ResolveError {
+                            kind: ResolveErrorKind.InvalidValue,
+                            at: attr.at,
+                            detail: "attribute 'id' on <${el.tag}> cannot be a list",
+                        }
+                    }
+                    if !is_identifier(attr.value) {
+                        fail ResolveError {
+                            kind: ResolveErrorKind.InvalidValue,
+                            at: attr.at,
+                            detail: "id '${attr.value}' on <${el.tag}> must be an identifier",
+                        }
+                    }
+                    if find_symbol(symbols, attr.value) is .Some(_) {
+                        fail ResolveError {
+                            kind: ResolveErrorKind.DuplicateId,
+                            at: attr.at,
+                            detail: "duplicate id '${attr.value}' on <${el.tag}>",
+                        }
+                    }
+                    symbols.push(SymbolEntry {
+                        id: attr.value.clone(),
+                        tag: el.tag.clone(),
+                        section: section.name.clone(),
+                        resource_id: Option.None,
+                    })
+                }
+            }
+        }
+    }
+    symbols
+}
+
+fn resolve_reference(symbols: Vec<SymbolEntry>, value: str, at: SourcePos) -> u64 fails { ResolveError } {
+    let id = value[1..value.len()].clone()
+    if id.is_empty() {
+        fail ResolveError {
+            kind: ResolveErrorKind.UnknownReference,
+            at: at,
+            detail: "empty reference '${value}'",
+        }
+    }
+    if find_symbol(symbols, id) is .Some(index) {
+        return index
+    }
+    fail ResolveError {
+        kind: ResolveErrorKind.UnknownReference,
+        at: at,
+        detail: "unknown reference '${value}' (no element declares id '${id}')",
+    }
+}
+
+fn validate_references(raw: RawESP32Project, symbols: Vec<SymbolEntry>) fails { ResolveError } {
+    for section in raw.sections {
+        for el in section.elements {
+            for attr in el.attributes {
+                if attr.name != "id" && attr.value.starts_with("$") {
+                    let _ = resolve_reference(symbols, attr.value, attr.at)?
+                }
+            }
+        }
+    }
+}
+
+fn set_symbol_resource(mut symbols: Vec<SymbolEntry>, id: str, resource_id: ResourceId) {
+    let i: u64 = 0
+    while i < symbols.len() {
+        if symbols[i].id == id {
+            symbols[i].resource_id = Option.Some(resource_id)
+            return
+        }
+        i = i + 1
+    }
+}
+
+fn ensure_resource(mut resources: Vec<ResourceDecl>, move kind: ResourceKind) -> ResourceId {
+    let i: u64 = 0
+    while i < resources.len() {
+        if resources[i].kind == kind {
+            return resources[i].id
+        }
+        i = i + 1
+    }
+    let id = ResourceId { value: resources.len() + 1 }
+    resources.push(ResourceDecl { id: id, kind: kind })
+    id
+}
+
+fn parse_pin(text: str) -> Option<u8> {
+    if text.is_empty() {
+        return Option.None
+    }
+    let value: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b < 0x30u8 || b > 0x39u8 {
+            return Option.None
+        }
+        value = value * 10 + (b - 0x30u8).to_u64()
+        if value > 255 {
+            return Option.None
+        }
+        i = i + 1
+    }
+    Option.Some(value.to_u8())
+}
+
+fn resolve_gpio(
+    el: RawElement,
+    mut resources: Vec<ResourceDecl>,
+    mut uses: Vec<ResourceUse>,
+    mut symbols: Vec<SymbolEntry>,
+) fails { ResolveError } {
+    check_attributes(el, ["id", "pin"])?
+    let id = required_attr(el, "id")?
+    let pin_text = required_attr(el, "pin")?
+    let Option.Some(pin) = parse_pin(pin_text) else {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: el.at,
+            detail: "invalid GPIO pin '${pin_text}' on <gpio> (expected a decimal pin number 0-255)",
+        }
+    }
+    let resource_id = ensure_resource(mut resources, move ResourceKind.Pin(pin))
+    uses.push(ResourceUse {
+        resource_id: resource_id,
+        owner_id: id.clone(),
+        mode: OwnershipMode.Exclusive,
+    })
+    set_symbol_resource(mut symbols, id, resource_id)
 }
 
 fn is_nested_under(child: str, parent: str) -> bool {
@@ -245,9 +433,10 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
 
     validate_all_attribute_shapes(raw)?
 
-    reject_elements("peripherals", raw.sections[peripherals_idx])?
+    let symbols = build_symbols(raw)?
     reject_elements("devices", raw.sections[devices_idx])?
     reject_elements("services", raw.sections[services_idx])?
+    validate_references(raw, symbols)?
 
     let project_name = ""
     let chip = ChipSpec { name: "" }
@@ -379,6 +568,23 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
         }
     }
 
+    let resources: Vec<ResourceDecl> = []
+    let uses: Vec<ResourceUse> = []
+    let p_i: u64 = 0
+    while p_i < raw.sections[peripherals_idx].elements.len() {
+        let el = raw.sections[peripherals_idx].elements[p_i]
+        if el.tag == "gpio" {
+            resolve_gpio(el, mut resources, mut uses, mut symbols)?
+        } else {
+            fail ResolveError {
+                kind: ResolveErrorKind.UnknownElement,
+                at: el.at,
+                detail: "unknown element <${el.tag}> in # peripherals",
+            }
+        }
+        p_i = p_i + 1
+    }
+
     let ir = SystemIR {
         name: project_name,
         title: raw.sections[header_idx].title.clone(),
@@ -386,8 +592,8 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
         execution: execution,
         console: console,
         capabilities: capabilities,
-        resources: [],
-        uses: [],
+        resources: resources,
+        uses: uses,
         app_surface: AppSurface {
             delay_async: execution == ExecutionModel.Async,
             handles: [],
