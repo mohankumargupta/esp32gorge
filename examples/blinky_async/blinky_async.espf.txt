@@ -1,0 +1,18 @@
+====================
+BLINKY ASYNC EXAMPLE
+====================
+
+# esp32gorge
+  <project name="blinky_async"
+           chip="esp32c3"
+           runtime="async" />
+  <esp-generate profile="async" />
+  <console output="uart" />
+
+# peripherals
+  <gpio id="led_pin" pin="4" />
+
+# devices
+  <led id="status_led" gpio="$led_pin" />
+
+# services
