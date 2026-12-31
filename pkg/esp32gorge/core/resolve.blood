@@ -26,6 +26,75 @@ pub struct ResolveError {
     pub detail: str,
 }
 
+fn is_nested_under(child: str, parent: str) -> bool {
+    child.len() > parent.len()
+        && child.starts_with(parent)
+        && child.byte(parent.len()) == 0x2Eu8
+}
+
+fn validate_attribute_shapes(el: RawElement) fails { ResolveError } {
+    let i: u64 = 0
+    while i < el.attributes.len() {
+        let current = el.attributes[i]
+        let j: u64 = 0
+        while j < i {
+            let earlier = el.attributes[j]
+            if current.name == earlier.name {
+                if current.is_list != earlier.is_list {
+                    fail ResolveError {
+                        kind: ResolveErrorKind.InvalidValue,
+                        at: current.at,
+                        detail: "attribute '${current.name}' on <${el.tag}> cannot mix '=' and '+='",
+                    }
+                }
+                if !current.is_list {
+                    fail ResolveError {
+                        kind: ResolveErrorKind.DuplicateAttribute,
+                        at: current.at,
+                        detail: "duplicate attribute '${current.name}' on <${el.tag}>",
+                    }
+                }
+            } else if is_nested_under(current.name, earlier.name) {
+                if earlier.is_list {
+                    fail ResolveError {
+                        kind: ResolveErrorKind.InvalidValue,
+                        at: current.at,
+                        detail: "attribute '${earlier.name}' on <${el.tag}> cannot be both a list and a nested object",
+                    }
+                }
+                fail ResolveError {
+                    kind: ResolveErrorKind.InvalidValue,
+                    at: current.at,
+                    detail: "attribute '${earlier.name}' on <${el.tag}> cannot be both a value and a nested object",
+                }
+            } else if is_nested_under(earlier.name, current.name) {
+                if current.is_list {
+                    fail ResolveError {
+                        kind: ResolveErrorKind.InvalidValue,
+                        at: current.at,
+                        detail: "attribute '${current.name}' on <${el.tag}> cannot be both a list and a nested object",
+                    }
+                }
+                fail ResolveError {
+                    kind: ResolveErrorKind.InvalidValue,
+                    at: current.at,
+                    detail: "attribute '${current.name}' on <${el.tag}> cannot be both a value and a nested object",
+                }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+fn validate_all_attribute_shapes(raw: RawESP32Project) fails { ResolveError } {
+    for section in raw.sections {
+        for el in section.elements {
+            validate_attribute_shapes(el)?
+        }
+    }
+}
+
 fn section_index(raw: RawESP32Project, wanted: str) -> u64 fails { ResolveError } {
     let i: u64 = 0
     while i < raw.sections.len() {
@@ -173,6 +242,8 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
     let peripherals_idx = section_index(raw, "peripherals")?
     let devices_idx = section_index(raw, "devices")?
     let services_idx = section_index(raw, "services")?
+
+    validate_all_attribute_shapes(raw)?
 
     reject_elements("peripherals", raw.sections[peripherals_idx])?
     reject_elements("devices", raw.sections[devices_idx])?

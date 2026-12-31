@@ -485,3 +485,98 @@ test "rejects unsupported content in devices" {
     }
     assert kind == ResolveErrorKind.UnsupportedContent
 }
+
+test "rejects mixing scalar and list attributes for the same key" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="uart" output+="usb-serial-jtag" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.InvalidValue
+}
+
+test "rejects duplicate scalar attribute paths" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="uart" output="usb-serial-jtag" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.DuplicateAttribute
+}
+
+test "rejects scalar and nested object attribute collisions" {
+    let scalar_first = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(scalar_first)?
+    let el = RawElement {
+        tag: "wifi",
+        attributes: [
+            RawAttribute { name: "network", value: "x", is_list: false, at: SourcePos { line: 1, column: 1 } },
+            RawAttribute { name: "network.ssid", value: "boo", is_list: false, at: SourcePos { line: 1, column: 2 } },
+        ],
+        at: SourcePos { line: 1, column: 1 },
+    }
+    let kind = try {
+        validate_attribute_shapes(el)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.InvalidValue
+
+    let nested_first = RawElement {
+        tag: "wifi",
+        attributes: [
+            RawAttribute { name: "network.ssid", value: "boo", is_list: false, at: SourcePos { line: 1, column: 1 } },
+            RawAttribute { name: "network", value: "x", is_list: false, at: SourcePos { line: 1, column: 2 } },
+        ],
+        at: SourcePos { line: 1, column: 1 },
+    }
+    let reverse_kind = try {
+        validate_attribute_shapes(nested_first)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert reverse_kind == ResolveErrorKind.InvalidValue
+    let _ = raw
+}
+
+test "allows repeated list keys and sibling nested keys" {
+    let el = RawElement {
+        tag: "ntp",
+        attributes: [
+            RawAttribute { name: "servers", value: "a", is_list: true, at: SourcePos { line: 1, column: 1 } },
+            RawAttribute { name: "servers", value: "b", is_list: true, at: SourcePos { line: 1, column: 2 } },
+            RawAttribute { name: "network1.ssid", value: "boo", is_list: false, at: SourcePos { line: 1, column: 3 } },
+            RawAttribute { name: "network2.ssid", value: "moo", is_list: false, at: SourcePos { line: 1, column: 4 } },
+        ],
+        at: SourcePos { line: 1, column: 1 },
+    }
+    validate_attribute_shapes(el)?
+}
