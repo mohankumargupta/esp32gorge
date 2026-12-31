@@ -31,19 +31,47 @@ impl Delay {
     }
 }
 {% endif %}
+{% if gpio_handles | length > 0 %}
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, Output};
+{% endif %}
 
 pub struct Context {
     delay: Delay,
+{% for h in gpio_handles %}
+    {{ h.name }}: {% if h.direction == "output" %}Output{% else %}Input{% endif %}<'static>,
+{% endfor %}
 }
 
 impl Context {
+{% if gpio_handles | length == 0 %}
     pub(crate) fn new() -> Self {
         Self {
             delay: Delay::new(),
         }
     }
+{% else %}
+    pub(crate) fn new(
+{% for h in gpio_handles %}
+        {{ h.name }}: {% if h.direction == "output" %}Output{% else %}Input{% endif %}<'static>,
+{% endfor %}
+    ) -> Self {
+        Self {
+            delay: Delay::new(),
+{% for h in gpio_handles %}
+            {{ h.name }},
+{% endfor %}
+        }
+    }
+{% endif %}
 
     pub fn delay(&self) -> &Delay {
         &self.delay
     }
+{% for h in gpio_handles %}
+
+    pub fn {{ h.name }}(&mut self) -> &mut {% if h.direction == "output" %}Output{% else %}Input{% endif %}<'static> {
+        &mut self.{{ h.name }}
+    }
+{% endfor %}
 }

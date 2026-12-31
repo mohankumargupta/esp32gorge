@@ -4,6 +4,10 @@ use esp_hal::clock::CpuClock;
 use esp_hal::timer::timg::TimerGroup;
 
 use crate::{app, Context};
+{% if gpio_handles | length > 0 %}
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+{% endif %}
 
 pub(crate) async fn run(spawner: Spawner) -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
@@ -17,15 +21,28 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0);
+{% if gpio_handles | length > 0 %}
+{% for h in gpio_handles %}
+{% if h.direction == "output" %}
+    let {{ h.name }} = Output::new(peripherals.GPIO{{ h.pin }}, Level::Low, OutputConfig::default());
+{% else %}
+    let {{ h.name }} = Input::new(peripherals.GPIO{{ h.pin }}, InputConfig::default());
+{% endif %}
+{% endfor %}
+{% endif %}
 
     let _ = spawner;
-    let ctx = Context::new();
+    let ctx = Context::new({% for h in gpio_handles %}{{ h.name }}{% if not loop.last %}, {% endif %}{% endfor %});
     app::run(ctx).await
 }
 {% else %}
 use esp_hal::clock::CpuClock;
 
 use crate::{app, Context};
+{% if gpio_handles | length > 0 %}
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+{% endif %}
 
 pub(crate) fn run() -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
@@ -36,8 +53,17 @@ pub(crate) fn run() -> ! {
 {% else %}
     esp_log::init_usb!(peripherals);
 {% endif %}
+{% if gpio_handles | length > 0 %}
+{% for h in gpio_handles %}
+{% if h.direction == "output" %}
+    let {{ h.name }} = Output::new(peripherals.GPIO{{ h.pin }}, Level::Low, OutputConfig::default());
+{% else %}
+    let {{ h.name }} = Input::new(peripherals.GPIO{{ h.pin }}, InputConfig::default());
+{% endif %}
+{% endfor %}
+{% endif %}
 
-    let ctx = Context::new();
+    let ctx = Context::new({% for h in gpio_handles %}{{ h.name }}{% if not loop.last %}, {% endif %}{% endfor %});
     app::run(ctx)
 }
 {% endif %}
