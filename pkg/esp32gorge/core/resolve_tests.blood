@@ -581,38 +581,48 @@ test "allows repeated list keys and sibling nested keys" {
     validate_attribute_shapes(el)?
 }
 
-test "resolves gpio peripherals into exclusive pin resources" {
+test "resolves device gpio names into exclusive pin resources" {
     let src = r#"# esp32gorge
-  <project name="blink" chip="esp32c3" runtime="blocking" />
+  <project name="panel" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="led" pin="4" />
-  <gpio id="button" pin="9" />
 # devices
+  <led id="status" gpio="gpio4" />
+  <button id="mode" gpio="gpio9" />
 # services
 "#
     let raw = parse(src)?
     let ir = resolve(raw)?
-    assert ir.resources.len() == 2
-    assert ir.resources[0] == ResourceDecl {
-        id: ResourceId { value: 1 },
-        kind: ResourceKind.Pin(4),
-    }
-    assert ir.resources[1] == ResourceDecl {
-        id: ResourceId { value: 2 },
-        kind: ResourceKind.Pin(9),
-    }
-    assert ir.uses.len() == 2
-    assert ir.uses[0] == ResourceUse {
-        resource_id: ResourceId { value: 1 },
-        owner_id: "led",
-        mode: OwnershipMode.Exclusive,
-    }
-    assert ir.uses[1] == ResourceUse {
-        resource_id: ResourceId { value: 2 },
-        owner_id: "button",
-        mode: OwnershipMode.Exclusive,
-    }
+    assert ir.resources == [
+        ResourceDecl { id: ResourceId { value: 1 }, kind: ResourceKind.Pin(4) },
+        ResourceDecl { id: ResourceId { value: 2 }, kind: ResourceKind.Pin(9) },
+    ]
+    assert ir.uses == [
+        ResourceUse {
+            resource_id: ResourceId { value: 1 },
+            owner_id: "status",
+            mode: OwnershipMode.Exclusive,
+        },
+        ResourceUse {
+            resource_id: ResourceId { value: 2 },
+            owner_id: "mode",
+            mode: OwnershipMode.Exclusive,
+        },
+    ]
+    assert ir.app_surface.handles == [
+        AppHandle {
+            name: "status",
+            kind: AppHandleKind.Led,
+            pin: 4,
+            direction: GpioDirection.Output,
+        },
+        AppHandle {
+            name: "mode",
+            kind: AppHandleKind.Button,
+            pin: 9,
+            direction: GpioDirection.Input,
+        },
+    ]
 }
 
 test "indexes element ids and resolves $id references" {
@@ -620,8 +630,8 @@ test "indexes element ids and resolves $id references" {
   <project name="blink" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="led" pin="4" />
 # devices
+  <led id="led" gpio="gpio4" />
 # services
 "#
     let raw = parse(src)?
@@ -664,9 +674,9 @@ test "rejects duplicate element ids" {
   <project name="blink" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="led" pin="4" />
-  <gpio id="led" pin="5" />
 # devices
+  <led id="led" gpio="gpio4" />
+  <button id="led" gpio="gpio5" />
 # services
 "#
     let raw = parse(src)?
@@ -679,57 +689,112 @@ test "rejects duplicate element ids" {
     assert kind == ResolveErrorKind.DuplicateId
 }
 
-test "validates gpio attributes and pin syntax" {
-    let missing_pin = r#"# esp32gorge
-  <project name="blink" chip="esp32c3" runtime="blocking" />
+test "validates device gpio attributes and gpio name syntax" {
+    let missing_gpio = r#"# esp32gorge
+  <project name="panel" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="led" />
 # devices
+  <led id="status" />
 # services
 "#
-    let raw = parse(missing_pin)?
+    let raw_missing = parse(missing_gpio)?
     let missing_kind = try {
-        let _ = resolve(raw)?
+        let _ = resolve(raw_missing)?
         ResolveErrorKind.UnknownElement
     } catch {
         ResolveError { kind, .. } => kind
     }
     assert missing_kind == ResolveErrorKind.MissingAttribute
 
-    let bad_pin = r#"# esp32gorge
-  <project name="blink" chip="esp32c3" runtime="blocking" />
+    let bare_number = r#"# esp32gorge
+  <project name="panel" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="led" pin="gpio4" />
 # devices
+  <led id="status" gpio="4" />
 # services
 "#
-    let raw_bad = parse(bad_pin)?
-    let bad_kind = try {
-        let _ = resolve(raw_bad)?
+    let raw_bare = parse(bare_number)?
+    let bare_kind = try {
+        let _ = resolve(raw_bare)?
         ResolveErrorKind.UnknownElement
     } catch {
         ResolveError { kind, .. } => kind
     }
-    assert bad_kind == ResolveErrorKind.InvalidValue
+    assert bare_kind == ResolveErrorKind.InvalidValue
 
-    let unknown_attr = r#"# esp32gorge
-  <project name="blink" chip="esp32c3" runtime="blocking" />
+    let bare_name = r#"# esp32gorge
+  <project name="panel" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="led" pin="4" colour="red" />
 # devices
+  <led id="status" gpio="gpio" />
 # services
 "#
-    let raw_attr = parse(unknown_attr)?
-    let attr_kind = try {
-        let _ = resolve(raw_attr)?
+    let raw_name = parse(bare_name)?
+    let name_kind = try {
+        let _ = resolve(raw_name)?
         ResolveErrorKind.UnknownElement
     } catch {
         ResolveError { kind, .. } => kind
     }
-    assert attr_kind == ResolveErrorKind.UnknownAttribute
+    assert name_kind == ResolveErrorKind.InvalidValue
+
+    let pin_attr = r#"# esp32gorge
+  <project name="panel" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+  <led id="status" gpio="gpio4" pin="5" />
+# services
+"#
+    let raw_pin = parse(pin_attr)?
+    let pin_kind = try {
+        let _ = resolve(raw_pin)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert pin_kind == ResolveErrorKind.UnknownAttribute
+
+    let extra_attr = r#"# esp32gorge
+  <project name="panel" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+  <led id="status" gpio="gpio4" extra="x" />
+# services
+"#
+    let raw_extra = parse(extra_attr)?
+    let extra_kind = try {
+        let _ = resolve(raw_extra)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert extra_kind == ResolveErrorKind.UnknownAttribute
+}
+
+test "rejects gpio elements in peripherals" {
+    let src = r#"# esp32gorge
+  <project name="blink" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <gpio id="led" gpio="gpio4" />
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let result = try {
+        let _ = resolve(raw)?
+        ResolveError { kind: ResolveErrorKind.UnknownElement, at: SourcePos { line: 1, column: 1 }, detail: "" }
+    } catch {
+        ResolveError { kind, at, detail } => ResolveError { kind: kind, at: at, detail: detail },
+    }
+    assert result.kind == ResolveErrorKind.InvalidValue
+    assert result.detail.contains("<gpio>")
+    assert result.detail.contains("# peripherals")
 }
 
 test "rejects unknown peripheral elements" {
@@ -751,14 +816,14 @@ test "rejects unknown peripheral elements" {
     assert kind == ResolveErrorKind.UnknownElement
 }
 
-test "rejects two gpio peripherals claiming the same pin" {
+test "rejects two devices claiming the same gpio pin" {
     let src = r#"# esp32gorge
   <project name="blink" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="led" pin="4" />
-  <gpio id="button" pin="4" />
 # devices
+  <led id="first" gpio="gpio4" />
+  <led id="second" gpio="gpio4" />
 # services
 "#
     let raw = parse(src)?
@@ -770,85 +835,29 @@ test "rejects two gpio peripherals claiming the same pin" {
     }
     assert result.kind == ResolveErrorKind.InvalidValue
     assert result.detail.contains("GPIO pin 4")
-    assert result.detail.contains("led")
-    assert result.detail.contains("button")
+    assert result.detail.contains("first")
+    assert result.detail.contains("second")
 }
 
-
-test "binds led to a gpio peripheral and exposes a context handle" {
+test "rejects gpio names outside the chip pin catalog" {
     let src = r#"# esp32gorge
-  <project name="blinky" chip="esp32c3" runtime="blocking" />
-  <esp-generate profile="minimal" />
-# peripherals
-  <gpio id="led_pin" pin="4" />
-# devices
-  <led id="status" gpio="$led_pin" />
-# services
-"#
-    let raw = parse(src)?
-    let ir = resolve(raw)?
-    assert ir.resources == [
-        ResourceDecl { id: ResourceId { value: 1 }, kind: ResourceKind.Pin(4) },
-    ]
-    assert ir.uses == [
-        ResourceUse {
-            resource_id: ResourceId { value: 1 },
-            owner_id: "status",
-            mode: OwnershipMode.Exclusive,
-        },
-    ]
-    assert ir.app_surface.handles == [
-        AppHandle {
-            name: "status",
-            kind: AppHandleKind.Led,
-            pin: 4,
-            direction: GpioDirection.Output,
-        },
-    ]
-}
-
-test "resolves inline button and led pins into exclusive inputs and outputs" {
-    let src = r#"# esp32gorge
-  <project name="panel" chip="esp32c6" runtime="blocking" />
+  <project name="panel" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
 # devices
-  <led id="status" pin="5" />
-  <button id="mode" pin="9" />
+  <led id="status" gpio="gpio22" />
 # services
 "#
     let raw = parse(src)?
-    let ir = resolve(raw)?
-    assert ir.resources == [
-        ResourceDecl { id: ResourceId { value: 1 }, kind: ResourceKind.Pin(5) },
-        ResourceDecl { id: ResourceId { value: 2 }, kind: ResourceKind.Pin(9) },
-    ]
-    assert ir.uses == [
-        ResourceUse {
-            resource_id: ResourceId { value: 1 },
-            owner_id: "status",
-            mode: OwnershipMode.Exclusive,
-        },
-        ResourceUse {
-            resource_id: ResourceId { value: 2 },
-            owner_id: "mode",
-            mode: OwnershipMode.Exclusive,
-        },
-    ]
-    assert ir.app_surface.handles == [
-        AppHandle {
-            name: "status",
-            kind: AppHandleKind.Led,
-            pin: 5,
-            direction: GpioDirection.Output,
-        },
-        AppHandle {
-            name: "mode",
-            kind: AppHandleKind.Button,
-            pin: 9,
-            direction: GpioDirection.Input,
-        },
-    ]
+    let result = try {
+        let _ = resolve(raw)?
+        ResolveError { kind: ResolveErrorKind.UnknownElement, at: SourcePos { line: 1, column: 1 }, detail: "" }
+    } catch {
+        ResolveError { kind, at, detail } => ResolveError { kind: kind, at: at, detail: detail },
+    }
+    assert result.kind == ResolveErrorKind.InvalidValue
+    assert result.detail.contains("GPIO pin 22")
+    assert result.detail.contains("esp32c3")
 }
 
 test "resolves exported raw gpio pins on Context" {
@@ -856,8 +865,8 @@ test "resolves exported raw gpio pins on Context" {
   <project name="raw_pin" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="scope" pin="4" export="true" direction="output" />
 # devices
+  <gpio id="scope" gpio="gpio4" direction="output" />
 # services
 "#
     let raw = parse(src)?
@@ -879,13 +888,13 @@ test "resolves exported raw gpio pins on Context" {
     ]
 }
 
-test "rejects exported gpio without a direction" {
+test "rejects raw gpio without a direction" {
     let src = r#"# esp32gorge
   <project name="raw_pin" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="scope" pin="4" export="true" />
 # devices
+  <gpio id="scope" gpio="gpio4" />
 # services
 "#
     let raw = parse(src)?
@@ -898,167 +907,23 @@ test "rejects exported gpio without a direction" {
     assert kind == ResolveErrorKind.MissingAttribute
 }
 
-test "rejects device direction mismatch against a declared gpio direction" {
+test "rejects raw gpio with an invalid direction" {
     let src = r#"# esp32gorge
-  <project name="panel" chip="esp32c3" runtime="blocking" />
+  <project name="raw_pin" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="btn_pin" pin="9" direction="output" />
 # devices
-  <button id="mode" gpio="$btn_pin" />
+  <gpio id="scope" gpio="gpio4" direction="sideways" />
 # services
 "#
     let raw = parse(src)?
-    let result = try {
+    let kind = try {
         let _ = resolve(raw)?
-        ResolveError { kind: ResolveErrorKind.UnknownElement, at: SourcePos { line: 1, column: 1 }, detail: "" }
-    } catch {
-        ResolveError { kind, at, detail } => ResolveError { kind: kind, at: at, detail: detail },
-    }
-    assert result.kind == ResolveErrorKind.InvalidValue
-    assert result.detail.contains("input")
-    assert result.detail.contains("output")
-}
-
-test "rejects binding a device to an exported raw gpio" {
-    let src = r#"# esp32gorge
-  <project name="panel" chip="esp32c3" runtime="blocking" />
-  <esp-generate profile="minimal" />
-# peripherals
-  <gpio id="led_pin" pin="4" export="true" direction="output" />
-# devices
-  <led id="status" gpio="$led_pin" />
-# services
-"#
-    let raw = parse(src)?
-    let result = try {
-        let _ = resolve(raw)?
-        ResolveError { kind: ResolveErrorKind.UnknownElement, at: SourcePos { line: 1, column: 1 }, detail: "" }
-    } catch {
-        ResolveError { kind, at, detail } => ResolveError { kind: kind, at: at, detail: detail },
-    }
-    assert result.kind == ResolveErrorKind.InvalidValue
-    assert result.detail.contains("exported raw gpio")
-    assert result.detail.contains("led_pin")
-}
-
-test "rejects two devices binding the same gpio peripheral" {
-    let src = r#"# esp32gorge
-  <project name="panel" chip="esp32c3" runtime="blocking" />
-  <esp-generate profile="minimal" />
-# peripherals
-  <gpio id="pin" pin="4" />
-# devices
-  <led id="first" gpio="$pin" />
-  <led id="second" gpio="$pin" />
-# services
-"#
-    let raw = parse(src)?
-    let result = try {
-        let _ = resolve(raw)?
-        ResolveError { kind: ResolveErrorKind.UnknownElement, at: SourcePos { line: 1, column: 1 }, detail: "" }
-    } catch {
-        ResolveError { kind, at, detail } => ResolveError { kind: kind, at: at, detail: detail },
-    }
-    assert result.kind == ResolveErrorKind.InvalidValue
-    assert result.detail.contains("GPIO pin 4")
-    assert result.detail.contains("first")
-    assert result.detail.contains("second")
-}
-
-test "rejects inline device pins that conflict with a gpio peripheral" {
-    let src = r#"# esp32gorge
-  <project name="panel" chip="esp32c3" runtime="blocking" />
-  <esp-generate profile="minimal" />
-# peripherals
-  <gpio id="pin" pin="4" />
-# devices
-  <led id="status" pin="4" />
-# services
-"#
-    let raw = parse(src)?
-    let result = try {
-        let _ = resolve(raw)?
-        ResolveError { kind: ResolveErrorKind.UnknownElement, at: SourcePos { line: 1, column: 1 }, detail: "" }
-    } catch {
-        ResolveError { kind, at, detail } => ResolveError { kind: kind, at: at, detail: detail },
-    }
-    assert result.kind == ResolveErrorKind.InvalidValue
-    assert result.detail.contains("GPIO pin 4")
-    assert result.detail.contains("pin")
-    assert result.detail.contains("status")
-}
-
-test "validates device binding attributes" {
-    let both = r#"# esp32gorge
-  <project name="panel" chip="esp32c3" runtime="blocking" />
-  <esp-generate profile="minimal" />
-# peripherals
-  <gpio id="pin" pin="4" />
-# devices
-  <led id="status" gpio="$pin" pin="5" />
-# services
-"#
-    let raw_both = parse(both)?
-    let both_kind = try {
-        let _ = resolve(raw_both)?
         ResolveErrorKind.UnknownElement
     } catch {
         ResolveError { kind, .. } => kind
     }
-    assert both_kind == ResolveErrorKind.InvalidValue
-
-    let missing = r#"# esp32gorge
-  <project name="panel" chip="esp32c3" runtime="blocking" />
-  <esp-generate profile="minimal" />
-# peripherals
-# devices
-  <led id="status" />
-# services
-"#
-    let raw_missing = parse(missing)?
-    let missing_kind = try {
-        let _ = resolve(raw_missing)?
-        ResolveErrorKind.UnknownElement
-    } catch {
-        ResolveError { kind, .. } => kind
-    }
-    assert missing_kind == ResolveErrorKind.MissingAttribute
-
-    let bad_ref = r#"# esp32gorge
-  <project name="panel" chip="esp32c3" runtime="blocking" />
-  <esp-generate profile="minimal" />
-# peripherals
-  <gpio id="pin" pin="4" />
-# devices
-  <led id="status" gpio="$pin" extra="x" />
-# services
-"#
-    let raw_bad = parse(bad_ref)?
-    let bad_kind = try {
-        let _ = resolve(raw_bad)?
-        ResolveErrorKind.UnknownElement
-    } catch {
-        ResolveError { kind, .. } => kind
-    }
-    assert bad_kind == ResolveErrorKind.UnknownAttribute
-
-    let unknown = r#"# esp32gorge
-  <project name="panel" chip="esp32c3" runtime="blocking" />
-  <esp-generate profile="minimal" />
-# peripherals
-# devices
-  <sensor id="temp" />
-# services
-"#
-    let raw_unknown = parse(unknown)?
-    let unknown_kind = try {
-        let _ = resolve(raw_unknown)?
-        ResolveErrorKind.UnknownElement
-    } catch {
-        ResolveError { kind, .. } => kind
-    }
-    assert unknown_kind == ResolveErrorKind.UnknownElement
+    assert kind == ResolveErrorKind.InvalidValue
 }
 
 test "rejects ids that cannot become Rust context handles" {
@@ -1066,8 +931,8 @@ test "rejects ids that cannot become Rust context handles" {
   <project name="panel" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
-  <gpio id="led-pin" pin="4" />
 # devices
+  <led id="led-pin" gpio="gpio4" />
 # services
 "#
     let raw_hyphen = parse(hyphen)?
@@ -1084,7 +949,7 @@ test "rejects ids that cannot become Rust context handles" {
   <esp-generate profile="minimal" />
 # peripherals
 # devices
-  <led id="type" pin="4" />
+  <led id="type" gpio="gpio4" />
 # services
 "#
     let raw_keyword = parse(keyword)?

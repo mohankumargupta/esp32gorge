@@ -10,9 +10,8 @@ BLINKY ASYNC EXAMPLE
   <console output="uart" />
 
 # peripherals
-  <gpio id="led_pin" pin="4" />
 
 # devices
-  <led id="status_led" gpio="$led_pin" />
+  <led id="status_led" gpio="gpio4" />
 
 # services

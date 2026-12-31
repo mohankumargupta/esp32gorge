@@ -38,7 +38,7 @@ Capabilities that materially alter execution model, memory footprint, or runtime
 No schema covers 100% of real hardware on day one. ESP32Gorge embraces escape hatches—provided they are **explicit, quarantined, and still subject to conflict checks**:
 
 1. **Toolchain / Build Escape Hatches:** System intent in `# esp32gorge` (`runtime`, `<console>`, `<logger>`, `<memory>`, `<panic>`) is the primary interface. Tool-specific flags or overrides (such as `<esp-generate ... />` or `<options>` for `probe-rs`, `embedded-test`, or `stack-smashing-protection`) live in a dedicated backend-override bucket rather than polluting the core hardware model, and are still cross-checked for contradictions.
-2. **Hardware Escape Hatches:** When no high-level `<device>` driver exists yet, `# peripherals` may explicitly export a raw pin or bus onto `Context`. That resource is **still tracked as exclusively owned** in the compiler IR so the rest of the board remains protected against pin and peripheral conflicts.
+2. **Hardware Escape Hatches:** When no high-level `<device>` driver exists yet, `# devices` may declare a raw `<gpio>` pin (or `# peripherals` may export a bus) onto `Context`. That resource is **still tracked as exclusively owned** in the compiler IR so the rest of the board remains protected against pin and peripheral conflicts. Pins are always named `gpioN` (for example `gpio6`), never as bare numbers, and `pin` is a board property, not a chip property.
 
 ---
 

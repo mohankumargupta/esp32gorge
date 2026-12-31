@@ -90,8 +90,8 @@ A section header is a line containing `#`, optional horizontal whitespace
 | Section | Purpose |
 |---|---|
 | `# esp32gorge` | Project identity, execution model, console/diagnostic policies, and toolchain escape hatches. |
-| `# peripherals` | On-chip hardware blocks and pins. Currently supports `<gpio>`; `<i2c>`, `<spi>`, `<uart>`, `<wifi>`, … are planned. |
-| `# devices` | Drivers bound to buses or pins. Currently supports `<led>` and `<button>`; `<ili9341>`, `<scd4x>`, … are planned. |
+| `# peripherals` | On-chip hardware blocks and buses (`<i2c>`, `<spi>`, `<uart>`, `<wifi>`, …). Planned; no elements are accepted today. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
+| `# devices` | Drivers bound to buses or pins. Currently supports `<led>`, `<button>`, and the raw `<gpio>` escape hatch; `<ili9341>`, `<scd4x>`, … are planned. |
 | `# services` | Higher-level software built atop devices/radios (`<wifi_station>`, `<http_client>`, `<ntp>`, …). *(M2+)* |
 
 ### Elements
@@ -126,7 +126,7 @@ keys are one or more name segments joined by `.`. The `=` or `+=` operator must
 immediately follow the key, and the value must be enclosed in double quotes:
 
 ```xml
-<uart id="uart1" tx="20" rx="21" baud_rate="9600" />
+<uart id="uart1" tx="gpio20" rx="gpio21" baud_rate="9600" />
 <ntp id="ntp" timezone="Melbourne/Australia"
      servers+="0.pool.ntp.org"
      servers+="1.pool.ntp.org" />
@@ -174,7 +174,7 @@ An **inline comment** starts with `//` and is valid **only** after an element's
 closing `/>`:
 
 ```xml
-  <spi id="spi2" sclk="6" mosi="7" /> // displays generally omit miso
+  <spi id="spi2" sclk="gpio6" mosi="gpio7" /> // displays generally omit miso
 ```
 
 `//` on a `# section` header (`E0102`), inside an attribute value (literal text),
@@ -242,7 +242,7 @@ Every element's attribute list is validated before tag-specific resolution:
 
 | Written as | Meaning | Example |
 |---|---|---|
-| `key="v"` | scalar string | `pin="18"` |
+| `key="v"` | scalar string | `gpio="gpio18"` |
 | `key+="v"` | array element | `servers+="0.pool.ntp.org"` |
 | `a.b="v"` | nested object `{ a: { b: "v" } }` | `network1.ssid="boo"` |
 
@@ -281,32 +281,41 @@ Every element's attribute list is validated before tag-specific resolution:
 #### `<console>` *(optional, at most one; defaults to `usb-serial-jtag`)*
 - `output` *(required if tag is present)* — `"uart"` or `"usb-serial-jtag"`.
 
-#### `<gpio>` *(in `# peripherals`)*
-- `id` *(required)* — unique Rust-safe identifier for the pin, usable as `$id`.
-- `pin` *(required)* — decimal GPIO number (`0`–`255`) that must exist in the
-  target chip's generated capability catalog (`esp32c3` and `esp32c6` currently).
-- `direction` *(optional)* — `"input"` or `"output"`. If declared, bound devices
-  must agree with it.
-- `export` *(optional)* — `"true"` or `"false"` (default `"false"`). When
-  `"true"`, the pin is exposed as a raw `Context` accessor named after the
-  `<gpio>` id; `direction` is required. An exported pin cannot also be bound by
-  a device.
-- Resolves to one `Exclusive` pin resource in `SystemIR`. Two peripherals
-  claiming the same GPIO pin fail Stage 2 with both IDs in the diagnostic.
+#### GPIO Pin Naming Rules (Hard Rules)
+
+These rules are enforced in Stage 2 for every section, and each has a test in
+`resolve_tests.blood`:
+
+- **No `<gpio>` elements in `# peripherals`.** Pins are not peripherals. A
+  `<gpio>` element in `# peripherals` is rejected with `InvalidValue`. The raw
+  `<gpio>` escape hatch lives in `# devices` instead.
+- **Every pin attribute is written `gpioN`, for example `gpio6`.** A bare
+  number such as `gpio="6"` is rejected with `InvalidValue`.
+- **There is no `pin` attribute.** `pin` is a property of the board, not of the
+  chip. `pin="N"` is rejected as an `UnknownAttribute`.
+- **GPIO names are checked against the chip catalog.** `gpioN` must exist on
+  the target chip (see `data/chips.toml`, `esp32c3` and `esp32c6` today), or
+  Stage 2 fails with the pin number and chip name.
+- Pins are linear singletons: claiming the same `gpioN` twice fails Stage 2
+  with both owner IDs in the diagnostic.
 
 #### `<led>` and `<button>` *(in `# devices`)*
 - `id` *(required)* — unique Rust-safe identifier; also names the generated
   `Context` accessor (`ctx.<id>()`).
-- Exactly one binding attribute is required:
-  - `gpio="$id"` — bind to a `<gpio>` declared in `# peripherals`.
-  - `pin="N"` — claim an inline numeric GPIO pin, or `pin="$id"` to bind to a
-    `<gpio>` reference.
+- `gpio` *(required)* — the physical pin name, for example `gpio="gpio6"`.
+  Bare numbers, `pin`, and `$id` references are rejected.
 - `<led>` requires an output pin (`ctx.<id>()` returns `&mut Output<'static>`);
-  `<button>` requires an input pin (`&mut Input<'static>`). Binding a device to
-  a pin whose declared `direction` disagrees fails Stage 2.
-- A device bound to a `<gpio>` consumes that pin's exclusive ownership; binding
-  two devices to the same pin, or claiming the same pin inline elsewhere, fails
-  Stage 2 with both owners named.
+  `<button>` requires an input pin (`&mut Input<'static>`).
+- A device consumes that pin's exclusive ownership; binding two devices to the
+  same pin fails Stage 2 with both owners named.
+
+#### `<gpio>` *(in `# devices`, raw pin escape hatch)*
+- `id` *(required)* — unique Rust-safe identifier; names the generated `Context`
+  accessor (`ctx.<id>()`).
+- `gpio` *(required)* — the physical pin name, for example `gpio="gpio4"`.
+- `direction` *(required)* — `"input"` or `"output"`.
+- Exposes a raw linearly-owned pin on `Context` as a hardware escape hatch.
+  Resolves to one `Exclusive` pin resource in `SystemIR`.
 
 ### 2.2 Target Schema & Language Rules (Planned M2+)
 
@@ -331,16 +340,17 @@ As hardware sections come online, Stage 2 enforces these rules uniformly:
 
 #### Linear Hardware Ownership & `$id` References
 - Elements referenced by other elements declare a unique `id="..."`.
-- References are written `"$id"` (e.g., `bus="$i2c0"`, `gpio="$gpio18"`).
+- References are written `"$id"` (e.g., `bus="$i2c0"`). Pins are not
+  referenced this way: pin attributes always use the physical `gpioN` name.
 - Physical silicon resources (pins, peripheral blocks, DMA channels) are linear
   singletons:
   - Two peripherals cannot claim the same pin (enforced now).
   - Multiple devices may share a bus only via explicit shared-bus semantics
     (lowered by the backend to an appropriate sync/async wrapper).
-  - A peripheral in `# peripherals` may explicitly set `export="true"`
-    (implemented for `<gpio>` with a required `direction`) as a hardware escape
-    hatch to expose a raw handle on `Context` for `src/app.rs`, still consuming
-    that resource linearly so nothing else can alias it.
+  - A raw pin is exposed on `Context` with a `<gpio id="..." gpio="gpioN"
+    direction="..." />` element in `# devices` (a hardware escape hatch for
+    `src/app.rs`), still consuming that resource linearly so nothing else can
+    alias it.
 
 #### Substitutions: `env:NAME` *(Planned M2+)*
 Any attribute value written exactly `env:NAME` will be resolved in a single pass
