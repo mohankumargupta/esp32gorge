@@ -21,41 +21,20 @@ pub struct TemplateVars {
     pub console_output: view str,
 }
 
-fn esp_generate_args(
-    resolved: esp32gorge.core.ResolvedESP32Project,
-    stage_root: str,
-) -> Vec<str> {
+fn esp_generate_args(plan: EspHalPlan, stage_root: str) -> Vec<str> {
     let args: Vec<str> = []
     args.push("--headless")
     args.push("--skip-update-check")
     args.push("-o")
-    args.push(resolved.chip.name.clone())
-    for option in resolved.esp_generate_options {
+    args.push(plan.chip_name.clone())
+    for option in plan.esp_generate_options {
         args.push("-o")
         args.push(option.clone())
     }
     args.push("-O")
     args.push(stage_root.clone())
-    args.push(resolved.name.clone())
+    args.push(plan.package_name.clone())
     args
-}
-
-fn rust_crate_name(package_name: str) -> str {
-    package_name.replace("-", "_")
-}
-
-fn runtime_name(runtime: esp32gorge.core.RuntimeKind) -> str {
-    match runtime {
-        esp32gorge.core.RuntimeKind.Blocking => "blocking",
-        esp32gorge.core.RuntimeKind.Embassy => "embassy",
-    }
-}
-
-fn console_output_name(output: esp32gorge.core.ConsoleOutput) -> str {
-    match output {
-        esp32gorge.core.ConsoleOutput.Uart => "uart",
-        esp32gorge.core.ConsoleOutput.UsbSerialJtag => "usb-serial-jtag",
-    }
 }
 
 fn template_output_rel(rel: str) -> Option<str> {
@@ -145,7 +124,7 @@ fails { std.sys.IoError } {
 }
 
 pub fn emit(
-    resolved: esp32gorge.core.ResolvedESP32Project,
+    plan: EspHalPlan,
     source_path: str,
 ) -> EmitOutput
 needs { std.sys.Fs, std.sys.Env, std.sys.Process }
@@ -160,17 +139,17 @@ fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
     std.sys.Fs.make_dir_all(stage_root)?
     defer std.sys.Fs.remove_tree(stage_root)?
 
-    let crate_name = rust_crate_name(resolved.name)
-    let runtime = runtime_name(resolved.runtime)
-    let console_output = console_output_name(resolved.console_output)
-    let args = esp_generate_args(resolved, stage_root)
+    let crate_name = plan.crate_name.clone()
+    let runtime = plan.runtime.clone()
+    let console_output = plan.console_output.clone()
+    let args = esp_generate_args(plan, stage_root)
     let cmd = std.sys.Command {
         args: args,
         ..std.sys.command("esp-generate")
     }
     let _ = std.sys.Process.run(cmd)?
 
-    let generated_dir = std.path.join(stage_root, resolved.name)
+    let generated_dir = std.path.join(stage_root, plan.package_name)
     std.sys.Fs.make_dir_all(out_dir)?
 
     let files: Vec<str> = []

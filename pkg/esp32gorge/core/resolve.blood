@@ -1,31 +1,8 @@
 namespace esp32gorge.core
 
-// Stage 2: turn the syntax-only RawESP32Project into the resolved project
-// model consumed by Stage 3. M1 only resolves the minimal example: a
+// Stage 2: turn the syntax-only RawESP32Project into the backend-agnostic
+// SystemIR consumed by Stage 3. M1 only resolves the minimal example: a
 // <project> and <esp-generate> in # esp32gorge and empty hardware sections.
-
-@derive(Copy, std.Eq, std.Show)
-pub enum RuntimeKind {
-    Blocking,
-    Embassy,
-}
-
-@derive(Copy, std.Eq, std.Show)
-pub enum ConsoleOutput {
-    Uart,
-    UsbSerialJtag,
-}
-
-@derive(std.Eq, std.Show)
-pub struct ResolvedESP32Project {
-    pub name: str,
-    pub title: Vec<str>,
-    pub chip: ChipSpec,
-    pub runtime: RuntimeKind,
-    pub console_output: ConsoleOutput,
-    pub esp_generate_profile: str,
-    pub esp_generate_options: Vec<str>,
-}
 
 @derive(Copy, std.Eq, std.Show)
 pub enum ResolveErrorKind {
@@ -163,11 +140,11 @@ fn is_package_name(name: str) -> bool {
     true
 }
 
-fn resolve_runtime(name: str, at: SourcePos) -> RuntimeKind fails { ResolveError } {
+fn resolve_runtime(name: str, at: SourcePos) -> ExecutionModel fails { ResolveError } {
     if name == "blocking" {
-        RuntimeKind.Blocking
+        ExecutionModel.Blocking
     } else if name == "embassy" {
-        RuntimeKind.Embassy
+        ExecutionModel.Async
     } else {
         fail ResolveError {
             kind: ResolveErrorKind.UnknownRuntime,
@@ -177,11 +154,11 @@ fn resolve_runtime(name: str, at: SourcePos) -> RuntimeKind fails { ResolveError
     }
 }
 
-fn resolve_console_output(name: str, at: SourcePos) -> ConsoleOutput fails { ResolveError } {
+fn resolve_console_output(name: str, at: SourcePos) -> ConsoleTransport fails { ResolveError } {
     if name == "uart" {
-        ConsoleOutput.Uart
+        ConsoleTransport.Uart
     } else if name == "usb-serial-jtag" {
-        ConsoleOutput.UsbSerialJtag
+        ConsoleTransport.UsbSerial
     } else {
         fail ResolveError {
             kind: ResolveErrorKind.InvalidValue,
@@ -191,7 +168,7 @@ fn resolve_console_output(name: str, at: SourcePos) -> ConsoleOutput fails { Res
     }
 }
 
-pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveError } {
+pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
     let header_idx = section_index(raw, "esp32gorge")?
     let peripherals_idx = section_index(raw, "peripherals")?
     let devices_idx = section_index(raw, "devices")?
@@ -203,8 +180,8 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
 
     let project_name = ""
     let chip = ChipSpec { name: "" }
-    let runtime = RuntimeKind.Blocking
-    let console_output = ConsoleOutput.UsbSerialJtag
+    let execution = ExecutionModel.Blocking
+    let console = ConsoleTransport.UsbSerial
     let esp_generate_profile = ""
     let esp_generate_options: Vec<str> = []
     let has_project = false
@@ -235,7 +212,7 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
             let runtime_name = required_attr(el, "runtime")?
             project_name = name
             chip = resolve_chip(chip_name, el.at)?
-            runtime = resolve_runtime(runtime_name, el.at)?
+            execution = resolve_runtime(runtime_name, el.at)?
             has_project = true
         } else if el.tag == "esp-generate" {
             if has_esp_generate {
@@ -274,7 +251,7 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
             }
             check_attributes(el, ["output"])?
             let output = required_attr(el, "output")?
-            console_output = resolve_console_output(output, el.at)?
+            console = resolve_console_output(output, el.at)?
             has_console = true
         } else {
             fail ResolveError {
@@ -300,7 +277,7 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
             detail: "missing required <esp-generate> element",
         }
     }
-    if runtime == RuntimeKind.Embassy && !esp_generate_options.contains("embassy") {
+    if execution == ExecutionModel.Async && !esp_generate_options.contains("embassy") {
         fail ResolveError {
             kind: ResolveErrorKind.InvalidValue,
             at: raw.sections[header_idx].at,
@@ -308,13 +285,40 @@ pub fn resolve(raw: RawESP32Project) -> ResolvedESP32Project fails { ResolveErro
         }
     }
 
-    ResolvedESP32Project {
+    let capabilities: Vec<Capability> = []
+    for option in esp_generate_options {
+        if capability_for_option(option) is .Some(capability) {
+            capabilities.push(capability)
+        }
+    }
+
+    let ir = SystemIR {
         name: project_name,
         title: raw.sections[header_idx].title.clone(),
         chip: chip,
-        runtime: runtime,
-        console_output: console_output,
-        esp_generate_profile: esp_generate_profile,
-        esp_generate_options: esp_generate_options,
+        execution: execution,
+        console: console,
+        capabilities: capabilities,
+        resources: [],
+        uses: [],
+        app_surface: AppSurface {
+            delay_async: execution == ExecutionModel.Async,
+            handles: [],
+        },
+        backend_hints: BackendHints {
+            esp_generate_profile: Option.Some(esp_generate_profile),
+            esp_generate_options: esp_generate_options,
+        },
     }
+
+    let _ = try {
+        validate_ir(ir)?
+    } catch {
+        IrError { detail, .. } => fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: raw.sections[header_idx].at,
+            detail: detail,
+        },
+    }
+    ir
 }

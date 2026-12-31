@@ -17,8 +17,9 @@ fails {
     try {
         let source = std.sys.Fs.read_text(source_path)?
         let raw = esp32gorge.core.parse(source)?
-        let resolved = esp32gorge.core.resolve(raw)?
-        let output = emit(resolved, source_path)?
+        let ir = esp32gorge.core.resolve(raw)?
+        let plan = lower_esp_hal(ir)
+        let output = emit(plan, source_path)?
         std.sys.Stdio.write_out("generated ${output.out_dir}\n")?
         0
     } catch {

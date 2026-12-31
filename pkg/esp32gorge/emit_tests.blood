@@ -1,21 +1,23 @@
 namespace esp32gorge
 
-fn sample_resolved() -> esp32gorge.core.ResolvedESP32Project {
-    esp32gorge.core.ResolvedESP32Project {
-        name: "minimal",
-        title: ["MINIMAL EXAMPLE"],
-        chip: esp32gorge.core.ChipSpec {
-            name: "esp32c3",
-        },
-        runtime: esp32gorge.core.RuntimeKind.Blocking,
-        console_output: esp32gorge.core.ConsoleOutput.UsbSerialJtag,
-        esp_generate_profile: "minimal",
+fn sample_plan() -> EspHalPlan {
+    EspHalPlan {
+        package_name: "minimal",
+        crate_name: "minimal",
+        chip_name: "esp32c3",
+        runtime: "blocking",
+        console_output: "usb-serial-jtag",
         esp_generate_options: ["unstable-hal", "log", "esp-backtrace"],
+        init_steps: [
+            InitStep.HalInit { cpu_clock_max: true },
+            InitStep.ConsoleInit { transport: "usb-serial-jtag" },
+            InitStep.ConstructContext,
+        ],
     }
 }
 
 test "builds esp-generate arguments for the minimal profile" {
-    let args = esp_generate_args(sample_resolved(), "/tmp/stage")
+    let args = esp_generate_args(sample_plan(), "/tmp/stage")
     assert args == [
         "--headless",
         "--skip-update-check",
@@ -31,21 +33,6 @@ test "builds esp-generate arguments for the minimal profile" {
         "/tmp/stage",
         "minimal",
     ]
-}
-
-test "normalizes package names into rust crate names" {
-    assert rust_crate_name("minimal") == "minimal"
-    assert rust_crate_name("my-project") == "my_project"
-}
-
-test "maps runtime kind to template runtime string" {
-    assert runtime_name(esp32gorge.core.RuntimeKind.Blocking) == "blocking"
-    assert runtime_name(esp32gorge.core.RuntimeKind.Embassy) == "embassy"
-}
-
-test "maps console output to template console string" {
-    assert console_output_name(esp32gorge.core.ConsoleOutput.Uart) == "uart"
-    assert console_output_name(esp32gorge.core.ConsoleOutput.UsbSerialJtag) == "usb-serial-jtag"
 }
 
 test "maps .j2 templates to output paths and skips include partials" {

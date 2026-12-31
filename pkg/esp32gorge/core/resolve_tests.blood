@@ -17,16 +17,29 @@ MINIMAL EXAMPLE
 # services
 "#
 
-test "resolves the minimal example into ResolvedESP32Project" {
+test "resolves the minimal example into SystemIR" {
     let raw = parse(MINIMAL_PROJECT)?
-    let resolved = resolve(raw)?
-    assert resolved.name == "minimal"
-    assert resolved.title == ["MINIMAL EXAMPLE"]
-    assert resolved.chip == ChipSpec { name: "esp32c3" }
-    assert resolved.runtime == RuntimeKind.Blocking
-    assert resolved.console_output == ConsoleOutput.UsbSerialJtag
-    assert resolved.esp_generate_profile == "minimal"
-    assert resolved.esp_generate_options == ["unstable-hal", "log", "esp-backtrace"]
+    let ir = resolve(raw)?
+    assert ir.name == "minimal"
+    assert ir.title == ["MINIMAL EXAMPLE"]
+    assert ir.chip == ChipSpec { name: "esp32c3" }
+    assert ir.execution == ExecutionModel.Blocking
+    assert ir.console == ConsoleTransport.UsbSerial
+    assert ir.capabilities == [
+        Capability.UnstableHal,
+        Capability.Logging,
+        Capability.Backtrace,
+    ]
+    assert ir.resources == []
+    assert ir.uses == []
+    assert !ir.app_surface.delay_async
+    assert ir.app_surface.handles == []
+    assert ir.backend_hints.esp_generate_profile == Option.Some("minimal")
+    assert ir.backend_hints.esp_generate_options == [
+        "unstable-hal",
+        "log",
+        "esp-backtrace",
+    ]
 }
 
 test "resolves the default esp-generate profile from generated data" {
@@ -38,15 +51,23 @@ test "resolves the default esp-generate profile from generated data" {
 # services
 "#
     let raw = parse(src)?
-    let resolved = resolve(raw)?
-    assert resolved.esp_generate_profile == "default"
-    assert resolved.esp_generate_options == [
+    let ir = resolve(raw)?
+    assert ir.backend_hints.esp_generate_profile == Option.Some("default")
+    assert ir.backend_hints.esp_generate_options == [
         "wifi",
         "unstable-hal",
         "embassy",
         "alloc",
         "log",
         "esp-backtrace",
+    ]
+    assert ir.capabilities == [
+        Capability.Wifi,
+        Capability.UnstableHal,
+        Capability.AsyncExecutor,
+        Capability.Alloc,
+        Capability.Logging,
+        Capability.Backtrace,
     ]
 }
 
@@ -59,8 +80,8 @@ test "resolves chips from generated chip data" {
 # services
 "#
     let raw = parse(src)?
-    let resolved = resolve(raw)?
-    assert resolved.chip == ChipSpec { name: "esp32s3" }
+    let ir = resolve(raw)?
+    assert ir.chip == ChipSpec { name: "esp32s3" }
 }
 
 test "resolves sections in any order" {
@@ -72,8 +93,8 @@ test "resolves sections in any order" {
 # peripherals
 "#
     let raw = parse(src)?
-    let resolved = resolve(raw)?
-    assert resolved.name == "minimal"
+    let ir = resolve(raw)?
+    assert ir.name == "minimal"
 }
 
 test "resolves the embassy runtime with the embassy profile" {
@@ -85,10 +106,17 @@ test "resolves the embassy runtime with the embassy profile" {
 # services
 "#
     let raw = parse(src)?
-    let resolved = resolve(raw)?
-    assert resolved.runtime == RuntimeKind.Embassy
-    assert resolved.esp_generate_profile == "embassy"
-    assert resolved.esp_generate_options == [
+    let ir = resolve(raw)?
+    assert ir.execution == ExecutionModel.Async
+    assert ir.app_surface.delay_async
+    assert ir.capabilities == [
+        Capability.UnstableHal,
+        Capability.Logging,
+        Capability.Backtrace,
+        Capability.AsyncExecutor,
+    ]
+    assert ir.backend_hints.esp_generate_profile == Option.Some("embassy")
+    assert ir.backend_hints.esp_generate_options == [
         "unstable-hal",
         "log",
         "esp-backtrace",
@@ -106,8 +134,8 @@ test "resolves console output choices" {
 # services
 "#
     let raw = parse(uart_src)?
-    let resolved = resolve(raw)?
-    assert resolved.console_output == ConsoleOutput.Uart
+    let ir = resolve(raw)?
+    assert ir.console == ConsoleTransport.Uart
 
     let usb_src = r#"# esp32gorge
   <project name="x" chip="esp32c3" runtime="blocking" />
@@ -118,8 +146,8 @@ test "resolves console output choices" {
 # services
 "#
     let raw_usb = parse(usb_src)?
-    let resolved_usb = resolve(raw_usb)?
-    assert resolved_usb.console_output == ConsoleOutput.UsbSerialJtag
+    let ir_usb = resolve(raw_usb)?
+    assert ir_usb.console == ConsoleTransport.UsbSerial
 }
 
 test "rejects an unknown console output" {
