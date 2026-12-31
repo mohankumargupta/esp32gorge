@@ -91,7 +91,7 @@ A section header is a line containing `#`, optional horizontal whitespace
 |---|---|
 | `# esp32gorge` | Project identity, execution model, console/diagnostic policies, and toolchain escape hatches. |
 | `# peripherals` | On-chip hardware blocks and pins. Currently supports `<gpio>`; `<i2c>`, `<spi>`, `<uart>`, `<wifi>`, … are planned. |
-| `# devices` | Drivers bound to buses or pins (`<led>`, `<button>`, `<ili9341>`, `<scd4x>`, …). *(M3+)* |
+| `# devices` | Drivers bound to buses or pins. Currently supports `<led>` and `<button>`; `<ili9341>`, `<scd4x>`, … are planned. |
 | `# services` | Higher-level software built atop devices/radios (`<wifi_station>`, `<http_client>`, `<ntp>`, …). *(M2+)* |
 
 ### Elements
@@ -233,8 +233,8 @@ validated intermediate form (`SystemIR`).
 
 ### 2.1 Current Schema (Implemented Today)
 
-`# esp32gorge` and `# peripherals` resolve elements today. Any element inside
-`# devices` or `# services` is still rejected with `UnsupportedContent`.
+`# esp32gorge`, `# peripherals`, and `# devices` resolve elements today. Any
+element inside `# services` is still rejected with `UnsupportedContent`.
 
 #### Attribute Shapes (Implemented)
 
@@ -282,11 +282,31 @@ Every element's attribute list is validated before tag-specific resolution:
 - `output` *(required if tag is present)* — `"uart"` or `"usb-serial-jtag"`.
 
 #### `<gpio>` *(in `# peripherals`)*
-- `id` *(required)* — unique identifier for the pin, usable as `$id`.
+- `id` *(required)* — unique Rust-safe identifier for the pin, usable as `$id`.
 - `pin` *(required)* — decimal GPIO number (`0`–`255`) that must exist in the
   target chip's generated capability catalog (`esp32c3` and `esp32c6` currently).
+- `direction` *(optional)* — `"input"` or `"output"`. If declared, bound devices
+  must agree with it.
+- `export` *(optional)* — `"true"` or `"false"` (default `"false"`). When
+  `"true"`, the pin is exposed as a raw `Context` accessor named after the
+  `<gpio>` id; `direction` is required. An exported pin cannot also be bound by
+  a device.
 - Resolves to one `Exclusive` pin resource in `SystemIR`. Two peripherals
   claiming the same GPIO pin fail Stage 2 with both IDs in the diagnostic.
+
+#### `<led>` and `<button>` *(in `# devices`)*
+- `id` *(required)* — unique Rust-safe identifier; also names the generated
+  `Context` accessor (`ctx.<id>()`).
+- Exactly one binding attribute is required:
+  - `gpio="$id"` — bind to a `<gpio>` declared in `# peripherals`.
+  - `pin="N"` — claim an inline numeric GPIO pin, or `pin="$id"` to bind to a
+    `<gpio>` reference.
+- `<led>` requires an output pin (`ctx.<id>()` returns `&mut Output<'static>`);
+  `<button>` requires an input pin (`&mut Input<'static>`). Binding a device to
+  a pin whose declared `direction` disagrees fails Stage 2.
+- A device bound to a `<gpio>` consumes that pin's exclusive ownership; binding
+  two devices to the same pin, or claiming the same pin inline elsewhere, fails
+  Stage 2 with both owners named.
 
 ### 2.2 Target Schema & Language Rules (Planned M2+)
 
@@ -317,9 +337,10 @@ As hardware sections come online, Stage 2 enforces these rules uniformly:
   - Two peripherals cannot claim the same pin (enforced now).
   - Multiple devices may share a bus only via explicit shared-bus semantics
     (lowered by the backend to an appropriate sync/async wrapper).
-  - A peripheral in `# peripherals` may explicitly set `export="true"` as a
-    hardware escape hatch to expose a raw handle on `Context` for `src/app.rs`,
-    still consuming that resource linearly so nothing else can alias it.
+  - A peripheral in `# peripherals` may explicitly set `export="true"`
+    (implemented for `<gpio>` with a required `direction`) as a hardware escape
+    hatch to expose a raw handle on `Context` for `src/app.rs`, still consuming
+    that resource linearly so nothing else can alias it.
 
 #### Substitutions: `env:NAME` *(Planned M2+)*
 Any attribute value written exactly `env:NAME` will be resolved in a single pass
