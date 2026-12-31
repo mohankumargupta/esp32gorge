@@ -1,284 +1,148 @@
-# ESP32Gorge
+# ESP32Gorge — Architecture & Vision
 
-## 1. Project vision
+## 1. Project Vision
 
-ESP32Gorge is a configuration-driven firmware generation tool for ESP32 microcontrollers.
+ESP32Gorge is a configuration-driven firmware compiler for ESP32 microcontrollers, implemented in Blood and targeting the `no_std` Rust embedded ecosystem.
 
-It is inspired by [ESPHome](https://esphome.io/), particularly its approach to describing hardware, connecting sensors and devices, validating configurations, and generating runnable firmware.
+Inspired by ESPHome's declarative developer experience—describing hardware, validating wiring, and generating runnable firmware—ESP32Gorge is built from first principles around Rust embedded foundations:
 
-However, ESP32Gorge has a fundamentally different implementation philosophy.
+- **`no_std` Rust** with `esp-hal` as the hardware abstraction layer (no ESP-IDF or Arduino assumptions in the primary architecture).
+- **`embedded-hal` 1.0** and **`embedded-hal-async` 1.0** for ecosystem driver interoperability.
+- **First-class Blocking and Async (`embassy`) execution models**—supporting deterministic synchronous firmware as well as async concurrent firmware without forcing one model on every project.
+- **Reusable crates.io drivers** rather than a custom, siloed driver collection.
 
-Rather than targeting PlatformIO, Arduino, or ESP-IDF as its primary development environment, ESP32Gorge targets the modern Rust embedded ecosystem.
+The objective is to make embedded Rust approachable and declarative while preserving static hardware safety, zero-surprise resource usage, and full control in application code.
 
-The primary target is:
+---
 
-- `no_std` Rust.
-- `esp-hal` as the hardware abstraction layer.
-- `embedded-hal` 1.0 and `embedded-hal-async` 1.0 for driver interoperability.
-- Embassy for asynchronous execution and embedded application development.
-- The broader Rust embedded ecosystem, particularly reusable crates available through crates.io.
+## 2. Why ESP32Gorge & Why Blood
 
-The objective is to make embedded firmware development more declarative without sacrificing the flexibility, type safety, and control offered by Rust.
+The project began as ESPForge (implemented in Rust). Rebuilding it in Blood as ESP32Gorge provides an opportunity to treat firmware generation as a proper **multi-stage compiler** with strict separation between pure validation (`caps: []` in `esp32gorge.core`) and host-side toolchain execution (`esp32gorge`), rather than ad-hoc string templating.
 
-## 2. Why the name ESP32Gorge?
+---
 
-The project was originally conceived as ESPForge and implemented in Rust. That project was published on crates.io.
+## 3. Core Philosophy: The Zen of ESP32Gorge
 
-However, the Blood programming language subsequently provided an opportunity to reconsider the architecture and build the system from first principles.
+### 3.1 Configuration Describes Hardware & Intent; Rust Describes Behavior
+- **ESPF (`.espf.txt`) is strictly declarative** (see `docs/003-espf-format.md`). It describes the chip, system policies, physical peripherals, connected devices, and software services. **ESPF must never contain executable application code** (no inline expressions or `lambda:` blocks).
+- **`src/app.rs` is ordinary Rust.** Application logic lives beside the configuration and interacts with a generated `Context` exposing typed, logical handles (`ctx.delay()`, and in later milestones `ctx.led()`, `ctx.sensor()`, etc.).
 
-The project was therefore renamed ESP32Gorge to align with the Blood naming theme.
+### 3.2 Explicit Over Implicit: Require, Don't Silently Infer
+Capabilities that materially alter execution model, memory footprint, or runtime behavior (such as async execution, heap allocation, or unstable HAL APIs) **must be declared explicitly** in `.espf.txt`.
 
-This is an opportunity to avoid simply evolving the original implementation and instead reconsider the fundamental architecture, abstractions, and compilation pipeline.
+- Adding a high-level feature (for example, Wi-Fi in future milestones) **must not silently mutate** `runtime` from `blocking` to `async` or silently enable a heap allocator.
+- Instead, peripherals and services declare **prerequisite capabilities**; the resolver fails loudly with an actionable diagnostic if the user has not explicitly opted into them.
+- Defaults are allowed only when conservative and transparent (e.g., `alloc="false"` or `console` defaulting to `usb-serial-jtag` when omitted), never when they silently escalate runtime or memory guarantees.
 
-## 3. Purpose
+### 3.3 Bounded, Explicit Escape Hatches
+No schema covers 100% of real hardware on day one. ESP32Gorge embraces escape hatches—provided they are **explicit, quarantined, and still subject to conflict checks**:
 
-ESP32Gorge is intended to be a CLI tool that:
+1. **Toolchain / Build Escape Hatches:** System intent in `# esp32gorge` (`runtime`, `<console>`, `<logger>`, `<memory>`, `<panic>`) is the primary interface. Tool-specific flags or overrides (such as `<esp-generate ... />` or `<options>` for `probe-rs`, `embedded-test`, or `stack-smashing-protection`) live in a dedicated backend-override bucket rather than polluting the core hardware model, and are still cross-checked for contradictions.
+2. **Hardware Escape Hatches:** When no high-level `<device>` driver exists yet, `# peripherals` may explicitly export a raw pin or bus onto `Context`. That resource is **still tracked as exclusively owned** in the compiler IR so the rest of the board remains protected against pin and peripheral conflicts.
 
-1. Accepts a declarative description of an ESP32-based hardware project.
-2. Describes the microcontroller and its connected peripherals, sensors, and devices.
-3. Validates the hardware configuration and checks compatibility.
-4. Resolves hardware resources, component dependencies, and driver requirements.
-5. Generates a Rust project containing the necessary firmware infrastructure.
-6. Allows the developer to write application logic in ordinary Rust.
-7. Compiles into runnable firmware for the selected ESP32 microcontroller.
+---
 
-The intended developer experience should be similar to ESPHome CLI:
+## 4. Compiler Architecture & Intermediate Representations
 
-Describe the hardware, implement the application logic, generate the project, build it, and flash the firmware.
-
-## 4. Configuration language: ESPF
-
-Instead of YAML, ESP32Gorge uses a custom configuration language called ESPF.
-
-Configuration files use the `.espf.txt` extension.
-
-ESPF describes the hardware configuration and the relationships between hardware components.
-
-It is deliberately declarative.
-
-**ESPF must not contain executable application code.**
-
-Application logic belongs in ordinary Rust source files, particularly:
-
-`src/app.rs`
-
-This separation is intentional:
-
-- ESPF describes what hardware exists and how it is configured.
-- Rust describes what the application does.
-- ESP32Gorge connects the two through validation, resolution, and code generation.
-
-The configuration language should be explicit, readable, and suitable for static validation.
-
-## 5. Application code
-
-Application code lives alongside the ESPF configuration.
-
-For example:
+ESP32Gorge is structured as a four-stage compiler pipeline:
 
 ```text
-my-project/
-├── project.espf.txt
-└── src/
-    └── app.rs
+  project.espf.txt
+         │
+         ▼  Stage 1: Parse (esp32gorge.core — pure)
+  RawESP32Project        (lossless syntax tree + SourcePos + E01xx diagnostics)
+         │
+         ▼  Stage 2: Resolve & Verify (esp32gorge.core — pure)
+     SystemIR            (backend-agnostic hardware, capability, and ownership graph)
+         │
+         ▼  Stage 3: Backend Lowering (backend-specific)
+   LoweredPlan           (e.g., EspHalPlan: concrete HAL bindings, topological init, deps)
+         │
+         ▼  Stage 4: Emit (host IO)
+   <dir>/build/          (standalone Cargo project + templates + user src/app.rs)
 ```
 
-The application should interact with logical devices and components rather than directly manipulating physical peripherals.
+### Stage Roles
+1. **`RawESP32Project` (Syntax IR):** Owns document grammar, section headers, attributes, inline/block comments, and exact source positions. Zero semantic assumptions.
+2. **`SystemIR` (Backend-Agnostic Semantic IR):** Owns silicon truth and system intent:
+   - Target chip identity and capability constraints
+   - Execution model (`Blocking | Async`) and console/logging/memory policies
+   - Linear physical resources (`Pin`, `Peripheral`, `DmaChannel`, etc.)
+   - Wiring and ownership graph (`consume`, `split`, `share`)
+   - Logical devices, services, and the exported `Context` interface (`AppSurface`)
+   - Quarantined `BackendHints` for explicit toolchain escape hatches
+3. **`LoweredPlan` (Backend-Specific Plan, e.g., `EspHalPlan`):** Translates `SystemIR` into concrete target mechanics—resolving `esp-generate` options, crate dependencies, synchronization wrappers for `share` edges (`RefCellDevice` vs async `Mutex`), concrete Rust types for `Context`, and topologically ordered initialization steps (`init_steps`).
+4. **`Emit` (Host Code Generation):** Executes external tooling (`esp-generate`, `minijinja-cli`), overlays `templates/rust_generated/**`, copies `src/app.rs`, and leaves build/flash workflows standard (`cargo build`, `espflash`, `espemu`).
 
-For example, application code should interact with an LED component rather than directly acquiring and configuring a GPIO peripheral.
+---
 
-If an application needs functionality that is not represented by an existing component, the appropriate solution should be to introduce a reusable component abstraction rather than bypass the architecture.
+## 5. Architectural Invariants (Non-Negotiable)
 
-This establishes a clear separation between:
+These rules must hold across every milestone and refactor:
 
-- Physical hardware resources.
-- Logical hardware components.
-- Device drivers.
-- Application behaviour.
+1. **Core Purity Invariant:**
+   `esp32gorge.core` must declare `caps: []`. Parsing, schema validation, linearity verification, and `SystemIR` construction must perform zero filesystem, environment, or process IO.
 
-## 6. Driver ecosystem
+2. **Backend Agnosticism of `SystemIR`:**
+   `SystemIR` must never reference `esp_hal`, `embassy`, `esp-generate`, `minijinja-cli`, Xtensa/RISC-V linker tiers, or concrete Rust crate names (except inside the explicitly quarantined `BackendHints` escape-hatch container). A future host simulator (`SimPlan`) or alternative HAL backend must be able to consume `SystemIR` directly.
 
-ESP32Gorge should leverage the existing Rust embedded driver ecosystem rather than maintaining its own collection of sensor and device drivers.
+3. **Linear Hardware Ownership:**
+   Every physical silicon resource (GPIO pin, peripheral block, DMA channel, hardware timer) is modeled as a linear singleton in `SystemIR`:
+   - Physical pins and raw peripherals may be consumed **exclusively** (`consume`) or decomposed (`split`), never silently aliased.
+   - Multiple devices may access the same bus only through an explicit `share` edge, which the backend must lower to an appropriate synchronization wrapper for the active execution model.
 
-The intention is to reuse crates.io packages wherever practical.
+4. **Validate Before Emit:**
+   Pin conflicts, unknown chips, missing capabilities, invalid project names, duplicate bindings, and `Blocking` vs `Async` mismatches must fail in Stage 1–3 with structured errors—never deferred for `rustc` or the linker to catch inside generated `build/` files.
 
-Drivers must satisfy the following requirements:
+5. **Enforceable IR Contracts Only:**
+   `SystemIR` and `LoweredPlan` must only contain constraints that a compiler pass verifies or a backend lowers into concrete code/config (e.g., `Alloc` vs `NoAlloc`, `Blocking` vs `Async`, ownership edges). Do not add decorative, unverified budgets (such as arbitrary cycle counts or static stack estimates without an analyzer).
 
-- Support `no_std`.
-- Preferably implement `embedded-hal-async` 1.0.
-- At minimum implement `embedded-hal` 1.0.
-- Be compatible with the selected ESP32 hardware abstraction layer.
+6. **Generated Firmware Boundary:**
+   The generated binary entry (`src/bin/main.rs`), HAL/clock/logger/RTOS bring-up (`src/platform.rs`), and `Context` wiring (`src/context.rs`) are compiler-owned artifacts inside `build/`. User application code (`src/app.rs`) must never directly initialize `esp_hal::init`, timers, or raw peripheral singletons unless an explicit hardware escape hatch exported them onto `Context`.
 
-ESP32Gorge should provide a mechanism for integrating these drivers into its component system.
+7. **Single Source of Truth for Hardware & Toolchain Catalogs:**
+   Supported chips and toolchain options live in `data/*.toml` and are code-generated into Blood (`just generate`). Documentation and compiler logic must never maintain parallel, hand-copied lists that can drift. External tool versions remain pinned in `README.md`.
 
-Possible approaches include:
+8. **Lossless, Error-Reporting Parser:**
+   Every syntax deviation outside the ESPF grammar produces a diagnostic with code and `SourcePos`. Nothing is silently skipped or ignored.
 
-- Native Rust integration shims.
-- Component manifests describing driver requirements and configuration.
-- Generated adapter code.
-- A combination of these approaches.
+---
 
-One of the central architectural questions for this rewrite is determining which integration mechanism provides the best balance of simplicity, type safety, maintainability, and extensibility.
+## 6. General Properties to Hold the Line On
 
-Do not assume that ESP32Gorge needs to own or reimplement the underlying driver code.
+- **Determinism & Reproducibility:** Given the same `.espf.txt`, `src/app.rs`, `data/*.toml`, and templates, `esp32gorge` must produce identical `SystemIR`, identical `LoweredPlan`, and identical generated Rust files.
+- **Actionable Diagnostics:** Errors must report **where** (`line:column`), **what** failed (stable error code + category), and **how to fix it** (e.g., missing prerequisite capability or conflicting owner).
+- **Single, Uniform Patterns:** Prefer one explicit, obvious code structure over multiple syntactic shortcuts or clever abstractions. Avoid introducing IR nodes, trait hierarchies, or configuration layers without a demonstrated milestone need.
+- **Fast, Layered Feedback Loops:**
+  - Pure compiler logic is verified instantaneously via `just verify` (`blood check`, `blood lint`, `blood test`).
+  - End-to-end firmware behavior is verified against real compiled `no_std` binaries in `espemu` via `just e2e`.
+- **Example Integrity:** Canonical examples (`examples/minimal` for blocking, `examples/helloworld` for async/UART logging, and future hardware examples) serve as living contracts checked continuously in E2E tests.
+- **Safe Paths & Clean Hygiene:** Project names are validated as package/crate-safe identifiers; temporary staging directories are cleaned up (`defer`); `.git` metadata from scaffolding tools is stripped before writing `build/`.
 
-## 7. Generated Rust project
+---
 
-Apart from the ESPF file format, the only other firm 
-decision that has been made is how rust no_std code
-generation will occur.
+## 7. Backend Strategy (`esp-hal` + `esp-generate` + Templates)
 
-ESP32Gorge generates a standalone Rust project
-using the esp-generate CLI tool.
+For the primary `esp-hal` Rust backend:
 
-the general usage looks like this:
+- **Cargo/Toolchain Scaffolding:** Generated via `esp-generate` (`--headless`) using options derived by `EspHalPlan` from `SystemIR` capabilities (and optional `BackendHints` overrides). `esp-generate` owns `Cargo.toml`, `build.rs`, `rust-toolchain.toml`, `.cargo/config.toml`, and `.cargo/esp-config.toml`.
+- **Source Overlay:** `esp32gorge` renders `templates/rust_generated/**` via `minijinja-cli` (`--strict --autoescape none`) to produce `src/bin/main.rs`, `src/lib.rs`, `src/context.rs`, and `src/platform.rs`, and embeds the user's `src/app.rs`.
+- **Data Definitions:** Supported chips and `esp-generate` profiles/features are defined exclusively in `data/chips.toml` and `data/esp-generate-options.toml` (compiled into `pkg/esp32gorge/core/` via `just generate`).
 
-esp-generate --headless -o esp32c3 -o unstable-hal -o log -o esp-backtrace minimal
+*(Note: `esp-generate` and `minijinja-cli` are implementation choices of the `esp-hal` emitter backend and may evolve independently of `.espf.txt` and `SystemIR`.)*
 
-esp-generate.toml
------------------
+---
 
+## 8. Established Baseline vs. Open Design Frontier
 
-### Profiles
+### Established (M1 Baseline)
+- Line-oriented ESPF parser (`RawESP32Project`, `E0101`–`E0105`).
+- Pure `esp32gorge.core` vs host-IO `esp32gorge` package split.
+- Dual-runtime Rust scaffolding (`blocking` and `embassy` async) with configurable console output (`uart` / `usb-serial-jtag`) and `Context` / `Delay` boundary.
+- Automated `espemu` firmware boot and UART verification (`just e2e`).
 
-```toml
-[profiles]
-default = [
-    "wifi",
-    "unstable-hal",
-    "embassy",
-    "alloc",
-    "log",
-    "esp-backtrace",
-    "espflash",
-]
-
-minimal = [
-    "unstable-hal",
-    "log",
-    "esp-backtrace",
-    "espflash",
-]
-```
-
-Profiles provide convenient collections of commonly used configuration options.
-
-### Available features
-
-```toml
-[features]
-available = [
-    "wifi",
-    "ble-trouble",
-    "unstable-hal",
-    "embassy",
-    "alloc",
-    "log",
-    "defmt",
-    "esp-backtrace",
-    "panic-rtt-target",
-    "probe-rs",
-    "espflash",
-    "embedded-test",
-    "stack-smashing-protection",
-]
-```
-
-Features control optional capabilities and dependencies in the generated Rust project.
-
-### Supported chips
-
-```toml
-[chips]
-available = [
-    "esp32",
-    "esp32c2",
-    "esp32c3",
-    "esp32c5",
-    "esp32c6",
-    "esp32c61",
-    "esp32h2",
-    "esp32p4",
-    "esp32s2",
-    "esp32s3",
-    "esp32s31",
-]
-```
-
-
-### Generated files
-
-```toml
-[generated]
-include = [
-    "rust-toolchain.toml",
-    "Cargo.toml",
-    "build.rs",
-    ".cargo/config.toml",
-    ".cargo/esp-config.toml",
-]
-```
-
-i then override the src directory with my own.
-the design of which(eg. if templating library to be used)
-is to still to be determined.
-
-## 8. Architectural principles
-
-The rewrite should follow these principles:
-
-1. **First principles:** Derive abstractions from the actual hardware, software, and developer requirements rather than copying existing frameworks.
-2. **Explicit over implicit:** Hardware resources, dependencies, configuration, and relationships should be understandable and inspectable.
-3. **Type safety:** Use Rust's type system wherever possible to catch invalid configurations and incompatible components.
-4. **Separation of concerns:** Keep hardware description, hardware resolution, driver integration, application logic, and code generation distinct.
-5. **Reuse:** Prefer existing Rust embedded crates over reinventing drivers and infrastructure.
-6. **`no_std` first:** Do not make `std` or ESP-IDF assumptions part of the primary architecture.
-7. **Extensibility:** Make it possible to add chips, peripherals, components, and drivers without rewriting the core.
-8. **Validation before generation:** Detect invalid hardware configurations and incompatible dependencies before emitting firmware code.
-
-## 9. Engineering objectives
-
-The purpose of this rewrite is not simply to reproduce the functionality of the original ESPForge project.
-
-It is to establish a sound architecture for a new generation of configuration-driven embedded firmware development.
-
-Investigate and establish:
-
-- The appropriate ESPF language model.
-- The component and device catalogue.
-- Hardware capability modelling.
-- Hardware resource allocation and conflict detection.
-- Driver integration and dependency resolution.
-- The boundary between configuration and Rust application code.
-- The intermediate representations required by the compiler.
-- The firmware generation strategy.
-- The build and flashing workflow.
-
-Avoid introducing abstractions without a demonstrated need.
-
-Where multiple architectural approaches are possible, explain their trade-offs and recommend the simplest design that satisfies the requirements.
-
-## 10. How to approach this project
-
-Act as a senior embedded Rust architect and compiler engineer.
-
-Approach the design incrementally and critically.
-
-Do not blindly accept existing ESPForge architecture, ESPHome implementation details, or conventional embedded framework designs.
-
-Use ESPHome as a reference for developer experience and configuration-driven hardware modelling, not as an architectural blueprint.
-
-Use the Rust embedded ecosystem as the foundation for implementation.
-
-Distinguish clearly between:
-
-- Established project requirements.
-- Proposed architectural decisions.
-- Unresolved design questions.
-- Implementation details.
-
-Do not prematurely generate large amounts of code.
-
-First establish a coherent architecture, justify its abstractions, and demonstrate how the design works with realistic examples.
-
-The ultimate goal is a maintainable, type-safe, extensible system that makes developing ESP32 firmware with Rust significantly more approachable.
+### Open Design Frontier (M2+)
+- **Chip Capability Catalogs:** Per-chip pin counts, GPIO matrix / ADC / peripheral instance tables to drive Stage 2 hardware validation.
+- **Bus & Driver Integration:** Declarative device manifests mapping `<device>` tags (`<led>`, `<button>`, `<scd4x>`, `<ili9341>`, etc.) to crates.io `embedded-hal(-async)` drivers, Cargo features, and `Context` accessor APIs.
+- **Shared Bus Lowering:** Ergonomic rules for lowering `share(bus)` across single-context blocking (`RefCellDevice`), cross-interrupt (`CriticalSectionDevice`), and async (`embassy_embedded_hal` `Mutex`).
+- **Secondary Backends:** A host-side `SimPlan` backend consuming `SystemIR` so application logic in `src/app.rs` can be exercised against simulated buses without flashing or full chip emulation.
