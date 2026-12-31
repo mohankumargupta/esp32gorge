@@ -12,3 +12,38 @@ available = [
     "esp32s3",
     "esp32s31",
 ]
+
+# Per-chip GPIO and peripheral capability data.
+#
+# Pin numbers and limitation groups follow esp-metadata-generated pin metadata:
+# - gpio_pins: every GPIO number exposed by the chip
+# - strapping_pins: boot strapping pins (usable, but affect boot mode)
+# - reserved_pins: pins reserved for the integrated SPI flash
+# - peripheral_counts: user-addressable main peripheral instances
+#
+# Chips without an entry here have no pin catalog yet and pin checks will fail
+# until their entry is added.
+
+[chip_capabilities.esp32c3]
+gpio_pins = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+strapping_pins = [2, 8, 9]
+reserved_pins = [11, 12, 13, 14, 15, 16, 17]
+peripheral_counts = [
+    { name = "uart", count = 2 },
+    { name = "i2c", count = 1 },
+    { name = "spi", count = 1 },
+    { name = "dma", count = 3 },
+    { name = "ledc_channels", count = 6 },
+]
+
+[chip_capabilities.esp32c6]
+gpio_pins = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+strapping_pins = [4, 5, 8, 9, 15]
+reserved_pins = [24, 25, 26, 27, 28, 29, 30]
+peripheral_counts = [
+    { name = "uart", count = 2 },
+    { name = "i2c", count = 1 },
+    { name = "spi", count = 1 },
+    { name = "dma", count = 3 },
+    { name = "ledc_channels", count = 6 },
+]
