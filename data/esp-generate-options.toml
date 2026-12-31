@@ -19,25 +19,34 @@ available = [
     "stack-smashing-protection",
 ]
 
-[profiles]
-default = [
+[profiles.blocking]
+execution = "blocking"
+options = [
+    "unstable-hal",
+    "log",
+    "esp-backtrace",
+]
+
+[profiles.async]
+execution = "async"
+options = [
+    "unstable-hal",
+    "log",
+    "esp-backtrace",
+    "embassy",
+]
+
+[profiles.default]
+execution = "async"
+options = [
     "wifi",
     "unstable-hal",
     "embassy",
     "alloc",
     "log",
-    "esp-backtrace"
-]
-
-minimal = [
-    "unstable-hal",
-    "log",
     "esp-backtrace",
 ]
 
-embassy = [
-    "unstable-hal",
-    "log",
-    "esp-backtrace",
-    "embassy"
-]
+[profile_aliases]
+minimal = "blocking"
+embassy = "async"

@@ -34,7 +34,7 @@ test "resolves the minimal example into SystemIR" {
     assert ir.uses == []
     assert !ir.app_surface.delay_async
     assert ir.app_surface.handles == []
-    assert ir.backend_hints.esp_generate_profile == Option.Some("minimal")
+    assert ir.backend_hints.esp_generate_profile == Option.Some("blocking")
     assert ir.backend_hints.esp_generate_options == [
         "unstable-hal",
         "log",
@@ -42,9 +42,9 @@ test "resolves the minimal example into SystemIR" {
     ]
 }
 
-test "resolves the default esp-generate profile from generated data" {
+test "resolves the default async esp-generate profile from generated data" {
     let src = r#"# esp32gorge
-  <project name="minimal" chip="esp32c3" runtime="blocking" />
+  <project name="minimal" chip="esp32c3" runtime="async" />
   <esp-generate profile="default" />
 # peripherals
 # devices
@@ -52,6 +52,8 @@ test "resolves the default esp-generate profile from generated data" {
 "#
     let raw = parse(src)?
     let ir = resolve(raw)?
+    assert ir.execution == ExecutionModel.Async
+    assert ir.app_surface.delay_async
     assert ir.backend_hints.esp_generate_profile == Option.Some("default")
     assert ir.backend_hints.esp_generate_options == [
         "wifi",
@@ -115,13 +117,55 @@ test "resolves the embassy runtime with the embassy profile" {
         Capability.Backtrace,
         Capability.AsyncExecutor,
     ]
-    assert ir.backend_hints.esp_generate_profile == Option.Some("embassy")
+    assert ir.backend_hints.esp_generate_profile == Option.Some("async")
     assert ir.backend_hints.esp_generate_options == [
         "unstable-hal",
         "log",
         "esp-backtrace",
         "embassy",
     ]
+}
+
+test "resolves the canonical async runtime and async profile" {
+    let src = r#"# esp32gorge
+  <project name="blink_async" chip="esp32c3" runtime="async" />
+  <esp-generate profile="async" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let ir = resolve(raw)?
+    assert ir.execution == ExecutionModel.Async
+    assert ir.app_surface.delay_async
+    assert ir.backend_hints.esp_generate_profile == Option.Some("async")
+}
+
+test "records profile execution models and resolves aliases" {
+    assert profile_execution("blocking") == Option.Some(ExecutionModel.Blocking)
+    assert profile_execution("minimal") == Option.Some(ExecutionModel.Blocking)
+    assert profile_execution("async") == Option.Some(ExecutionModel.Async)
+    assert profile_execution("embassy") == Option.Some(ExecutionModel.Async)
+    assert profile_execution("default") == Option.Some(ExecutionModel.Async)
+    assert profile_execution("missing") == Option.None
+}
+
+test "rejects a profile whose execution model disagrees with the runtime" {
+    let src = r#"# esp32gorge
+  <project name="x" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="async" />
+# peripherals
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.InvalidValue
 }
 
 test "resolves console output choices" {

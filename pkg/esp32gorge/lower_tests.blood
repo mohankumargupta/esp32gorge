@@ -19,7 +19,7 @@ fn minimal_ir() -> esp32gorge.core.SystemIR {
             handles: [],
         },
         backend_hints: esp32gorge.core.BackendHints {
-            esp_generate_profile: Option.Some("minimal"),
+            esp_generate_profile: Option.Some("blocking"),
             esp_generate_options: ["unstable-hal", "log", "esp-backtrace"],
         },
     }
@@ -42,7 +42,7 @@ fn helloworld_ir() -> esp32gorge.core.SystemIR {
             handles: [],
         },
         backend_hints: esp32gorge.core.BackendHints {
-            esp_generate_profile: Option.Some("embassy"),
+            esp_generate_profile: Option.Some("async"),
             esp_generate_options: [
                 "unstable-hal",
                 "log",

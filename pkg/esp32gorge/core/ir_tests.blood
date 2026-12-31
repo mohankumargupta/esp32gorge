@@ -91,6 +91,25 @@ test "rejects async execution without the AsyncExecutor capability" {
     assert kind == IrErrorKind.MissingCapability
 }
 
+test "rejects AsyncExecutor under blocking execution" {
+    let ir = SystemIR {
+        capabilities: [
+            Capability.UnstableHal,
+            Capability.Logging,
+            Capability.Backtrace,
+            Capability.AsyncExecutor,
+        ],
+        ..minimal_ir()
+    }
+    let kind = try {
+        validate_ir(ir)?
+        IrErrorKind.UnknownResource
+    } catch {
+        IrError { kind, .. } => kind
+    }
+    assert kind == IrErrorKind.ConflictingCapability
+}
+
 test "rejects duplicate exclusive ownership of a resource" {
     let ir = SystemIR {
         resources: [

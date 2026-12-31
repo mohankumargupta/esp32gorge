@@ -241,14 +241,16 @@ In M1, only `# esp32gorge` may contain elements. Any element inside
 - `name` *(required)* — crate/package-safe identifier: non-empty ASCII letters,
   digits, `_`, and `-`.
 - `chip` *(required)* — must match an entry in [`data/chips.toml`](../data/chips.toml).
-- `runtime` *(required)* — `"blocking"` or `"embassy"`.
+- `runtime` *(required)* — `"blocking"` or `"async"` (`"embassy"` is accepted
+  as a compatibility alias for `"async"`).
 
 #### `<esp-generate>` *(required in M1; transitions to optional escape hatch)*
-- `profile` *(required)* — non-empty profile name defined in
+- `profile` *(required)* — non-empty profile name or alias defined in
   [`data/esp-generate-options.toml`](../data/esp-generate-options.toml)
-  (for example `"minimal"`, `"embassy"`, `"default"`).
-- Cross-check: `runtime="embassy"` requires a profile containing the `"embassy"`
-  option.
+  (canonical profiles: `"blocking"`, `"async"`, `"default"`; aliases:
+  `"minimal"` → `"blocking"`, `"embassy"` → `"async"`).
+- Cross-check: the profile's `execution` model must match the project
+  `runtime` model.
 
 #### `<console>` *(optional, at most one; defaults to `usb-serial-jtag`)*
 - `output` *(required if tag is present)* — `"uart"` or `"usb-serial-jtag"`.

@@ -99,6 +99,7 @@ pub struct SystemIR {
 @derive(Copy, std.Eq, std.Show)
 pub enum IrErrorKind {
     MissingCapability,
+    ConflictingCapability,
     UnknownResource,
     DuplicateExclusive,
     ConflictingOwnership,
@@ -144,6 +145,14 @@ pub fn validate_ir(ir: SystemIR) -> () fails { IrError } {
         fail IrError {
             kind: IrErrorKind.MissingCapability,
             detail: "async execution requires the AsyncExecutor capability",
+        }
+    }
+    if ir.execution == ExecutionModel.Blocking
+        && ir.capabilities.contains(Capability.AsyncExecutor)
+    {
+        fail IrError {
+            kind: IrErrorKind.ConflictingCapability,
+            detail: "blocking execution cannot enable the AsyncExecutor capability",
         }
     }
 

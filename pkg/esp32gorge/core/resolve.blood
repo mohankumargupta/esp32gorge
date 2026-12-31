@@ -143,13 +143,13 @@ fn is_package_name(name: str) -> bool {
 fn resolve_runtime(name: str, at: SourcePos) -> ExecutionModel fails { ResolveError } {
     if name == "blocking" {
         ExecutionModel.Blocking
-    } else if name == "embassy" {
+    } else if name == "async" || name == "embassy" {
         ExecutionModel.Async
     } else {
         fail ResolveError {
             kind: ResolveErrorKind.UnknownRuntime,
             at: at,
-            detail: "unknown runtime '${name}' (expected 'blocking' or 'embassy')",
+            detail: "unknown runtime '${name}' (expected 'blocking' or 'async')",
         }
     }
 }
@@ -231,14 +231,21 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
                     detail: "esp-generate profile cannot be empty",
                 }
             }
-            let Option.Some(found_options) = profile_options(profile) else {
+            let Option.Some(canonical_profile) = canonical_profile_name(profile) else {
                 fail ResolveError {
                     kind: ResolveErrorKind.UnknownProfile,
                     at: el.at,
                     detail: "unknown esp-generate profile '${profile}'",
                 }
             }
-            esp_generate_profile = profile
+            let Option.Some(found_options) = profile_options(canonical_profile) else {
+                fail ResolveError {
+                    kind: ResolveErrorKind.UnknownProfile,
+                    at: el.at,
+                    detail: "unknown esp-generate profile '${profile}'",
+                }
+            }
+            esp_generate_profile = canonical_profile
             esp_generate_options = found_options
             has_esp_generate = true
         } else if el.tag == "console" {
@@ -277,11 +284,20 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
             detail: "missing required <esp-generate> element",
         }
     }
-    if execution == ExecutionModel.Async && !esp_generate_options.contains("embassy") {
+    let Option.Some(profile_model) = profile_execution(esp_generate_profile) else {
+        fail ResolveError {
+            kind: ResolveErrorKind.UnknownProfile,
+            at: raw.sections[header_idx].at,
+            detail: "unknown esp-generate profile '${esp_generate_profile}'",
+        }
+    }
+    if profile_model != execution {
+        let runtime_name = if execution == ExecutionModel.Blocking { "blocking" } else { "async" }
+        let profile_runtime = if profile_model == ExecutionModel.Blocking { "blocking" } else { "async" }
         fail ResolveError {
             kind: ResolveErrorKind.InvalidValue,
             at: raw.sections[header_idx].at,
-            detail: "runtime 'embassy' requires an esp-generate profile with the 'embassy' option (for example 'embassy' or 'default')",
+            detail: "runtime '${runtime_name}' does not match esp-generate profile '${esp_generate_profile}' (execution '${profile_runtime}')",
         }
     }
 
