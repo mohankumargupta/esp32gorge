@@ -90,8 +90,8 @@ A section header is a line containing `#`, optional horizontal whitespace
 | Section | Purpose |
 |---|---|
 | `# esp32gorge` | Project identity, execution model, console/diagnostic policies, and toolchain escape hatches. |
-| `# peripherals` | On-chip hardware blocks and buses (`<i2c>`, `<spi>`, `<uart>`, `<wifi>`, …). Planned; no elements are accepted today. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
-| `# devices` | Drivers bound to buses or pins. Currently supports `<led>`, `<button>`, and the raw `<gpio>` escape hatch; `<ili9341>`, `<scd4x>`, … are planned. |
+| `# peripherals` | On-chip hardware blocks and buses. Currently supports `<i2c>`, `<spi>`, and `<uart>`; `<wifi>`, … are planned. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
+| `# devices` | Drivers bound to buses or pins. Currently supports `<led>`, `<button>`, the raw `<gpio>` escape hatch, and manifest-backed I2C drivers such as `<tmp102>`; `<ili9341>`, `<scd4x>`, … are planned. |
 | `# services` | Higher-level software built atop devices/radios (`<wifi_station>`, `<http_client>`, `<ntp>`, …). *(M2+)* |
 
 ### Elements
@@ -298,6 +298,33 @@ These rules are enforced in Stage 2 for every section, and each has a test in
   Stage 2 fails with the pin number and chip name.
 - Pins are linear singletons: claiming the same `gpioN` twice fails Stage 2
   with both owner IDs in the diagnostic.
+
+#### `<i2c>`, `<spi>`, and `<uart>` *(in `# peripherals`)*
+
+Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`, `UART1`). The `id` names the hardware instance: `i2c0` -> `I2C0`, `spi2` -> `SPI2`, `uart1` -> `UART1`.
+
+- `<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />` — `id`, `sda`, `scl`, `frequency` are required.
+- `<spi id="spi2" sclk="gpio6" mosi="gpio7" miso="gpio8" mode="0" frequency="4MHz" />` — `id`, `sclk`, `mosi`, `mode` (`0`–`3`), and `frequency` are required; `miso` is optional.
+- `<uart id="uart1" tx="gpio20" rx="gpio21" baud_rate="9600" />` — `id`, `tx`, `rx`, and `baud_rate` are required.
+- Frequencies accept `Hz`, `kHz`, or `MHz` suffixes. Pin attributes follow the same `gpioN` rules.
+- Two buses cannot claim the same pin or the same hardware peripheral block.
+- A bus with one device is owned exclusively; a bus with two or more devices is shared. The backend lowers shared buses to `embedded-hal-bus` (`RefCellDevice`) for blocking or `embassy-embedded-hal` (`Mutex` + `I2cDevice`/`SpiDevice`) for async.
+
+#### Manifest-backed drivers *(in `# devices`)*
+
+Devices from [`data/drivers/manifest.toml`](../data/drivers/manifest.toml) are bound to a bus with `bus="$bus_id"` and `address` (decimal or `0x`-prefixed hex):
+
+```xml
+<tmp102 id="temp_a" bus="$i2c0" address="0x48" />
+<tmp102 id="temp_b" bus="$i2c0" address="0x49" />
+```
+
+- `id`, `bus`, and `address` are required.
+- `bus` must reference a bus in `# peripherals` whose kind matches the driver manifest.
+- `address` must be valid for the driver (TMP102 accepts `0x48`–`0x4B`).
+- A device requires a driver that supports the project runtime (async requires async driver support).
+- Each device adds its driver crate to the generated `Cargo.toml`, plus shared-bus wrapper crates when a bus is shared.
+- The device is exposed on `Context` as `ctx.<id>()`.
 
 #### `<led>` and `<button>` *(in `# devices`)*
 - `id` *(required)* — unique Rust-safe identifier; also names the generated

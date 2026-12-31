@@ -21,6 +21,28 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0);
+{% for bus in buses %}
+{% if bus.kind == "i2c" %}
+    let {{ bus.name }} = esp_hal::i2c::master::I2c::new(
+        peripherals.{{ bus.peripheral }},
+        esp_hal::i2c::master::Config::default().with_frequency(esp_hal::time::Rate::from_hz({{ bus.rate }})),
+    )
+    .unwrap()
+    .with_sda(peripherals.GPIO{{ bus.pins.sda }})
+    .with_scl(peripherals.GPIO{{ bus.pins.scl }})
+    .into_async();
+{% if bus.shared %}
+    static BUS_{{ bus.peripheral }}: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>> = static_cell::StaticCell::new();
+    let {{ bus.name }}_bus = BUS_{{ bus.peripheral }}.init(embassy_sync::mutex::Mutex::new({{ bus.name }}));
+{% endif %}
+{% endif %}
+{% endfor %}
+{% for d in devices %}
+    let {{ d.name }} = tmp1x2::Tmp1x2::new(
+        {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
+        {% if d.address == 72 %}tmp1x2::SlaveAddr::Default{% elif d.address == 73 %}tmp1x2::SlaveAddr::Alternative(false, true){% elif d.address == 74 %}tmp1x2::SlaveAddr::Alternative(true, false){% else %}tmp1x2::SlaveAddr::Alternative(true, true){% endif %},
+    );
+{% endfor %}
 {% if gpio_handles | length > 0 %}
 {% for h in gpio_handles %}
 {% if h.direction == "output" %}
@@ -32,7 +54,7 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
 {% endif %}
 
     let _ = spawner;
-    let ctx = Context::new({% for h in gpio_handles %}{{ h.name }}{% if not loop.last %}, {% endif %}{% endfor %});
+    let ctx = Context::new({% for h in gpio_handles %}{{ h.name }}, {% endfor %}{% for d in devices %}{{ d.name }}{% if not loop.last %}, {% endif %}{% endfor %});
     app::run(ctx).await
 }
 {% else %}
@@ -53,6 +75,27 @@ pub(crate) fn run() -> ! {
 {% else %}
     esp_log::init_usb!(peripherals);
 {% endif %}
+{% for bus in buses %}
+{% if bus.kind == "i2c" %}
+    let {{ bus.name }} = esp_hal::i2c::master::I2c::new(
+        peripherals.{{ bus.peripheral }},
+        esp_hal::i2c::master::Config::default().with_frequency(esp_hal::time::Rate::from_hz({{ bus.rate }})),
+    )
+    .unwrap()
+    .with_sda(peripherals.GPIO{{ bus.pins.sda }})
+    .with_scl(peripherals.GPIO{{ bus.pins.scl }});
+{% if bus.shared %}
+    static BUS_{{ bus.peripheral }}: static_cell::StaticCell<core::cell::RefCell<esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();
+    let {{ bus.name }}_bus = BUS_{{ bus.peripheral }}.init(core::cell::RefCell::new({{ bus.name }}));
+{% endif %}
+{% endif %}
+{% endfor %}
+{% for d in devices %}
+    let {{ d.name }} = tmp1x2::Tmp1x2::new(
+        {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
+        {% if d.address == 72 %}tmp1x2::SlaveAddr::Default{% elif d.address == 73 %}tmp1x2::SlaveAddr::Alternative(false, true){% elif d.address == 74 %}tmp1x2::SlaveAddr::Alternative(true, false){% else %}tmp1x2::SlaveAddr::Alternative(true, true){% endif %},
+    );
+{% endfor %}
 {% if gpio_handles | length > 0 %}
 {% for h in gpio_handles %}
 {% if h.direction == "output" %}
@@ -63,7 +106,7 @@ pub(crate) fn run() -> ! {
 {% endfor %}
 {% endif %}
 
-    let ctx = Context::new({% for h in gpio_handles %}{{ h.name }}{% if not loop.last %}, {% endif %}{% endfor %});
+    let ctx = Context::new({% for h in gpio_handles %}{{ h.name }}, {% endfor %}{% for d in devices %}{{ d.name }}{% if not loop.last %}, {% endif %}{% endfor %});
     app::run(ctx)
 }
 {% endif %}

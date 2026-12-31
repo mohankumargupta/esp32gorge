@@ -1,0 +1,28 @@
+// Generated from data/drivers/manifest.toml by `just generate`. Do not edit by hand.
+
+namespace esp32gorge.core
+
+@derive(std.Eq, std.Show)
+pub struct DriverSpec {
+    pub name: str,
+    pub crate_name: str,
+    pub version: str,
+    pub bus: str,
+    pub addresses: Vec<u8>,
+    pub async_support: bool,
+    pub async_feature: str,
+    pub init: str,
+}
+
+const DRIVER_SPECS: Vec<DriverSpec> = [
+    DriverSpec {
+        name: "tmp102",
+        crate_name: "tmp1x2",
+        version: "1.1.0",
+        bus: "i2c",
+        addresses: [72, 73, 74, 75],
+        async_support: true,
+        async_feature: "async",
+        init: "tmp1x2",
+    },
+]

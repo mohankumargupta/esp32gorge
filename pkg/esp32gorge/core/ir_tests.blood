@@ -18,6 +18,8 @@ fn minimal_ir() -> SystemIR {
         ],
         resources: [],
         uses: [],
+        buses: [],
+        devices: [],
         app_surface: AppSurface {
             delay_async: false,
             handles: [],
@@ -229,6 +231,147 @@ test "allows multiple shared uses of a shareable peripheral" {
         ..minimal_ir()
     }
     validate_ir(ir)?
+}
+
+test "rejects two exclusive claims on the same peripheral or DMA channel" {
+    let peripheral = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Peripheral("I2C0") },
+        ],
+        uses: [
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "bus_a",
+                mode: OwnershipMode.Exclusive,
+            },
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "bus_b",
+                mode: OwnershipMode.Exclusive,
+            },
+        ],
+        ..minimal_ir()
+    }
+    let peripheral_result = try {
+        validate_ir(peripheral)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert peripheral_result.kind == IrErrorKind.DuplicateExclusive
+    assert peripheral_result.detail.contains("I2C0")
+    assert peripheral_result.detail.contains("bus_a")
+    assert peripheral_result.detail.contains("bus_b")
+
+    let dma = SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.DmaChannel(0) },
+        ],
+        uses: [
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "spi2",
+                mode: OwnershipMode.Exclusive,
+            },
+            ResourceUse {
+                resource_id: rid(1),
+                owner_id: "uart1",
+                mode: OwnershipMode.Exclusive,
+            },
+        ],
+        ..minimal_ir()
+    }
+    let dma_result = try {
+        validate_ir(dma)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert dma_result.kind == IrErrorKind.DuplicateExclusive
+    assert dma_result.detail.contains("DMA channel 0")
+}
+
+fn bus_ir_with_devices(device_count: u64, shared: bool) -> SystemIR {
+    let devices: Vec<DeviceDecl> = []
+    let uses: Vec<ResourceUse> = []
+    let i: u64 = 0
+    while i < device_count {
+        let name = "sensor${i}"
+        devices.push(DeviceDecl {
+            id: name.clone(),
+            kind: "scd4x",
+            bus: Option.Some("i2c0"),
+            address: Option.Some(0x62),
+        })
+        uses.push(ResourceUse {
+            resource_id: rid(3),
+            owner_id: name,
+            mode: if shared { OwnershipMode.Shared } else { OwnershipMode.Exclusive },
+        })
+        i = i + 1
+    }
+    SystemIR {
+        resources: [
+            ResourceDecl { id: rid(1), kind: ResourceKind.Pin(6) },
+            ResourceDecl { id: rid(2), kind: ResourceKind.Pin(7) },
+            ResourceDecl { id: rid(3), kind: ResourceKind.Peripheral("I2C0") },
+        ],
+        uses: uses,
+        buses: [
+            BusDecl {
+                id: "i2c0",
+                kind: BusKind.I2c,
+                peripheral: "I2C0",
+                rate: 400000,
+                mode: Option.None,
+                pins: [
+                    BusPin { role: "sda", pin: 6 },
+                    BusPin { role: "scl", pin: 7 },
+                ],
+            },
+        ],
+        devices: devices,
+        ..minimal_ir()
+    }
+}
+
+test "classifies single-device and multi-device bus edges" {
+    let single = bus_ir_with_devices(1, false)
+    validate_ir(single)?
+    let shared = bus_ir_with_devices(2, true)
+    validate_ir(shared)?
+
+    let wrong = bus_ir_with_devices(2, false)
+    let result = try {
+        validate_ir(wrong)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert result.kind == IrErrorKind.ConflictingOwnership
+    assert result.detail.contains("i2c0")
+}
+
+test "rejects a device bound to an unknown bus" {
+    let ir = SystemIR {
+        devices: [
+            DeviceDecl {
+                id: "sensor",
+                kind: "scd4x",
+                bus: Option.Some("i2c1"),
+                address: Option.Some(0x62),
+            },
+        ],
+        ..minimal_ir()
+    }
+    let result = try {
+        validate_ir(ir)?
+        IrError { kind: IrErrorKind.UnknownResource, detail: "" }
+    } catch {
+        IrError { kind, detail } => IrError { kind: kind, detail: detail },
+    }
+    assert result.kind == IrErrorKind.UnknownResource
+    assert result.detail.contains("i2c1")
 }
 
 test "accepts pins present in the target chip catalog" {

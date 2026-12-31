@@ -14,12 +14,13 @@ pub struct TemplatePaths {
     pub dest_path: str,
 }
 
-@derive(Copy)
 pub struct TemplateVars {
     pub crate_name: view str,
     pub runtime: view str,
     pub console_output: view str,
     pub gpio_handles_json: view str,
+    pub buses_json: view str,
+    pub devices_json: view str,
 }
 
 fn esp_generate_args(plan: EspHalPlan, stage_root: str) -> Vec<str> {
@@ -58,6 +59,40 @@ fn gpio_handles_json(plan: EspHalPlan) -> str {
     json
 }
 
+fn buses_json(plan: EspHalPlan) -> str {
+    let json = "["
+    let first = true
+    for bus in plan.buses {
+        let separator = if first { "" } else { "," }
+        first = false
+        let shared = if bus.shared { "true" } else { "false" }
+        let pins = "{"
+        let first_pin = true
+        for pin in bus.pins {
+            let pin_sep = if first_pin { "" } else { "," }
+            first_pin = false
+            pins.push("${pin_sep}\"${pin.role}\":${pin.pin}")
+        }
+        pins.push("}")
+        json.push("${separator}{\"name\":\"${bus.name}\",\"kind\":\"${bus.kind}\",\"peripheral\":\"${bus.peripheral}\",\"rate\":${bus.rate},\"shared\":${shared},\"pins\":${pins}}")
+    }
+    json.push("]")
+    json
+}
+
+fn devices_json(plan: EspHalPlan) -> str {
+    let json = "["
+    let first = true
+    for device in plan.devices {
+        let separator = if first { "" } else { "," }
+        first = false
+        let shared = if device.shared { "true" } else { "false" }
+        json.push("${separator}{\"name\":\"${device.name}\",\"driver\":\"${device.driver}\",\"bus\":\"${device.bus}\",\"peripheral\":\"${device.peripheral}\",\"address\":${device.address},\"shared\":${shared}}")
+    }
+    json.push("]")
+    json
+}
+
 fn minijinja_args(paths: TemplatePaths, vars: TemplateVars) -> Vec<str> {
     [
         "--autoescape",
@@ -73,6 +108,10 @@ fn minijinja_args(paths: TemplatePaths, vars: TemplateVars) -> Vec<str> {
         "console_output=${vars.console_output}",
         "-D",
         "gpio_handles:=${vars.gpio_handles_json}",
+        "-D",
+        "buses:=${vars.buses_json}",
+        "-D",
+        "devices:=${vars.devices_json}",
         "-o",
         paths.dest_path.clone(),
         paths.template_path.clone(),
@@ -138,6 +177,34 @@ fails { std.sys.IoError } {
     std.sys.write_text(dest, contents)?
 }
 
+fn cargo_has_dependency(text: str, name: str) -> bool {
+    text.contains("\n${name} ") || text.contains("\n${name}=") || text.contains("\n${name} =") || text.contains("[dependencies.${name}]")
+}
+
+fn apply_cargo_dependencies(out_dir: str, deps: Vec<CargoDepPlan>)
+needs { std.sys.Fs }
+fails { std.sys.IoError, std.Malformed } {
+    let cargo_path = std.path.join(out_dir, "Cargo.toml")
+    if !std.sys.Fs.exists(cargo_path)? {
+        return
+    }
+    let text = std.sys.Fs.read_text(cargo_path)?
+    let block = ""
+    let first = true
+    for dep in deps {
+        if !cargo_has_dependency(text, dep.name) {
+            let sep = if first { "" } else { "\n" }
+            first = false
+            block.push("${sep}${dep.spec}")
+        }
+    }
+    if block.is_empty() {
+        return
+    }
+    let updated = text.replace("[dependencies]", "[dependencies]\n${block}")
+    std.sys.write_text(cargo_path, updated)?
+}
+
 pub fn emit(
     plan: EspHalPlan,
     source_path: str,
@@ -158,6 +225,8 @@ fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
     let runtime = plan.runtime.clone()
     let console_output = plan.console_output.clone()
     let gpio_handles_json = gpio_handles_json(plan)
+    let buses_json = buses_json(plan)
+    let devices_json = devices_json(plan)
     let args = esp_generate_args(plan, stage_root)
     let cmd = std.sys.Command {
         args: args,
@@ -187,6 +256,8 @@ fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
         }
     }
 
+    apply_cargo_dependencies(out_dir, plan.cargo_dependencies)?
+
     let templates_dir = find_rust_templates_dir(source_dir)?
     let template_entries = std.fs_ops.walk_dir(templates_dir)?
     for entry in template_entries {
@@ -211,6 +282,8 @@ fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
                     runtime: runtime,
                     console_output: console_output,
                     gpio_handles_json: gpio_handles_json,
+                    buses_json: buses_json,
+                    devices_json: devices_json,
                 },
             ),
             ..std.sys.command("minijinja-cli")

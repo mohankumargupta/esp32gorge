@@ -84,6 +84,114 @@ pub struct AppHandle {
     pub direction: GpioDirection,
 }
 
+@derive(Copy, std.Eq, std.Show)
+pub enum BusKind {
+    I2c,
+    Spi,
+    Uart,
+}
+
+// A bus with one attached device is owned exclusively; two or more devices
+// share the bus, so the backend must lower a shared-bus wrapper.
+pub fn bus_ownership_for_device_count(count: u64) -> OwnershipMode {
+    if count > 1 {
+        OwnershipMode.Shared
+    } else {
+        OwnershipMode.Exclusive
+    }
+}
+
+@derive(std.Eq, std.Show)
+pub struct DeviceDecl {
+    pub id: str,
+    pub kind: str,
+    pub bus: Option<str>,
+    pub address: Option<u64>,
+}
+
+fn count_devices_on_bus(ir: SystemIR, bus_id: str) -> u64 {
+    let count: u64 = 0
+    for device in ir.devices {
+        if device.bus is .Some(bus) {
+            if bus == bus_id {
+                count = count + 1
+            }
+        }
+    }
+    count
+}
+
+// Validate that every device bus reference names a declared bus and that the
+// device's use of the bus's peripheral resource matches the exclusive/shared
+// classification derived from the number of devices on the bus.
+fn validate_device_bus_edges(ir: SystemIR) -> () fails { IrError } {
+    for device in ir.devices {
+        if device.bus is .Some(bus_id) {
+            let found: bool = false
+            for bus in ir.buses {
+                if bus.id == bus_id {
+                    found = true
+                }
+            }
+            if !found {
+                fail IrError {
+                    kind: IrErrorKind.UnknownResource,
+                    detail: "device '${device.id}' references unknown bus '${bus_id}'",
+                }
+            }
+            let expected = bus_ownership_for_device_count(count_devices_on_bus(ir, bus_id))
+            let matched: bool = false
+            for use_i in ir.uses {
+                if use_i.owner_id == device.id && use_i.mode == expected {
+                    if resource_kind_for_use(ir, use_i) is .Some(kind) {
+                        match kind {
+                            ResourceKind.Peripheral(name) => {
+                                for bus in ir.buses {
+                                    if bus.id == bus_id && bus.peripheral == name {
+                                        matched = true
+                                    }
+                                }
+                            },
+                            _ => {},
+                        }
+                    }
+                }
+            }
+            if !matched {
+                fail IrError {
+                    kind: IrErrorKind.ConflictingOwnership,
+                    detail: "device '${device.id}' on bus '${bus_id}' does not match the bus ownership mode",
+                }
+            }
+        }
+    }
+}
+
+fn resource_kind_for_use(ir: SystemIR, use_i: ResourceUse) -> Option<ResourceKind> {
+    for decl in ir.resources {
+        if decl.id == use_i.resource_id {
+            return Option.Some(decl.kind)
+        }
+    }
+    Option.None
+}
+
+@derive(std.Eq, std.Show)
+pub struct BusPin {
+    pub role: str,
+    pub pin: u8,
+}
+
+@derive(std.Eq, std.Show)
+pub struct BusDecl {
+    pub id: str,
+    pub kind: BusKind,
+    pub peripheral: str,
+    pub rate: u64,
+    pub mode: Option<str>,
+    pub pins: Vec<BusPin>,
+}
+
 @derive(std.Eq, std.Show)
 pub struct AppSurface {
     pub delay_async: bool,
@@ -108,6 +216,8 @@ pub struct SystemIR {
     pub capabilities: Vec<Capability>,
     pub resources: Vec<ResourceDecl>,
     pub uses: Vec<ResourceUse>,
+    pub buses: Vec<BusDecl>,
+    pub devices: Vec<DeviceDecl>,
     pub app_surface: AppSurface,
     pub backend_hints: BackendHints,
 }
@@ -275,6 +385,7 @@ pub fn validate_ir(ir: SystemIR) -> () fails { IrError } {
     validate_resource_declarations(ir)?
     validate_pin_resources(ir)?
     validate_app_handles(ir)?
+    validate_device_bus_edges(ir)?
 
     let i: u64 = 0
     while i < ir.uses.len() {

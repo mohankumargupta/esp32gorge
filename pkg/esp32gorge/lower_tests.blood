@@ -14,6 +14,8 @@ fn minimal_ir() -> esp32gorge.core.SystemIR {
         ],
         resources: [],
         uses: [],
+        buses: [],
+        devices: [],
         app_surface: esp32gorge.core.AppSurface {
             delay_async: false,
             handles: [],
@@ -118,6 +120,190 @@ test "derives esp-generate options from capabilities when no profile hint exists
         "embassy",
         "log",
         "esp-backtrace",
+    ]
+}
+
+fn shared_i2c_ir() -> esp32gorge.core.SystemIR {
+    esp32gorge.core.SystemIR {
+        resources: [
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 1 },
+                kind: esp32gorge.core.ResourceKind.Pin(6),
+            },
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 2 },
+                kind: esp32gorge.core.ResourceKind.Pin(7),
+            },
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 3 },
+                kind: esp32gorge.core.ResourceKind.Peripheral("I2C0"),
+            },
+        ],
+        uses: [
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 1 },
+                owner_id: "i2c0",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 2 },
+                owner_id: "i2c0",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 3 },
+                owner_id: "temp_a",
+                mode: esp32gorge.core.OwnershipMode.Shared,
+            },
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 3 },
+                owner_id: "temp_b",
+                mode: esp32gorge.core.OwnershipMode.Shared,
+            },
+        ],
+        buses: [
+            esp32gorge.core.BusDecl {
+                id: "i2c0",
+                kind: esp32gorge.core.BusKind.I2c,
+                peripheral: "I2C0",
+                rate: 400000,
+                mode: Option.None,
+                pins: [
+                    esp32gorge.core.BusPin { role: "sda", pin: 6 },
+                    esp32gorge.core.BusPin { role: "scl", pin: 7 },
+                ],
+            },
+        ],
+        devices: [
+            esp32gorge.core.DeviceDecl {
+                id: "temp_a",
+                kind: "tmp102",
+                bus: Option.Some("i2c0"),
+                address: Option.Some(0x48),
+            },
+            esp32gorge.core.DeviceDecl {
+                id: "temp_b",
+                kind: "tmp102",
+                bus: Option.Some("i2c0"),
+                address: Option.Some(0x49),
+            },
+        ],
+        ..minimal_ir()
+    }
+}
+
+test "lowers buses, devices, and shared-bus dependencies" {
+    let plan = lower_esp_hal(shared_i2c_ir())
+    assert plan.buses == [
+        BusPlan {
+            name: "i2c0",
+            kind: "i2c",
+            peripheral: "I2C0",
+            rate: 400000,
+            mode: "",
+            pins: [
+                BusPinPlan { role: "sda", pin: 6 },
+                BusPinPlan { role: "scl", pin: 7 },
+            ],
+            shared: true,
+        },
+    ]
+    assert plan.devices == [
+        DevicePlan {
+            name: "temp_a",
+            driver: "tmp102",
+            crate_name: "tmp1x2",
+            version: "1.1.0",
+            bus: "i2c0",
+            peripheral: "I2C0",
+            address: 72,
+            shared: true,
+        },
+        DevicePlan {
+            name: "temp_b",
+            driver: "tmp102",
+            crate_name: "tmp1x2",
+            version: "1.1.0",
+            bus: "i2c0",
+            peripheral: "I2C0",
+            address: 73,
+            shared: true,
+        },
+    ]
+    assert plan.cargo_dependencies == [
+        CargoDepPlan { name: "static_cell", spec: "static_cell = \"2.1.1\"" },
+        CargoDepPlan { name: "embedded-hal-bus", spec: "embedded-hal-bus = \"0.3.0\"" },
+        CargoDepPlan { name: "tmp1x2", spec: "tmp1x2 = \"1.1.0\"" },
+    ]
+    assert plan.init_steps == [
+        InitStep.HalInit { cpu_clock_max: true },
+        InitStep.ConsoleInit { transport: "usb-serial-jtag" },
+        InitStep.BusInit { name: "i2c0", kind: "i2c" },
+        InitStep.DeviceInit { name: "temp_a", driver: "tmp102" },
+        InitStep.DeviceInit { name: "temp_b", driver: "tmp102" },
+        InitStep.ConstructContext,
+    ]
+}
+
+test "uses embassy shared-bus wrappers and async driver feature for async" {
+    let plan = lower_esp_hal(esp32gorge.core.SystemIR {
+        execution: esp32gorge.core.ExecutionModel.Async,
+        capabilities: [
+            esp32gorge.core.Capability.UnstableHal,
+            esp32gorge.core.Capability.Logging,
+            esp32gorge.core.Capability.Backtrace,
+            esp32gorge.core.Capability.AsyncExecutor,
+        ],
+        backend_hints: esp32gorge.core.BackendHints {
+            esp_generate_profile: Option.Some("async"),
+            esp_generate_options: [
+                "unstable-hal",
+                "log",
+                "esp-backtrace",
+                "embassy",
+            ],
+        },
+        ..shared_i2c_ir()
+    })
+    assert plan.cargo_dependencies == [
+        CargoDepPlan { name: "static_cell", spec: "static_cell = \"2.1.1\"" },
+        CargoDepPlan {
+            name: "embassy-embedded-hal",
+            spec: "embassy-embedded-hal = \"0.6.0\"",
+        },
+        CargoDepPlan { name: "embassy-sync", spec: "embassy-sync = \"0.8.0\"" },
+        CargoDepPlan {
+            name: "tmp1x2",
+            spec: "tmp1x2 = { version = \"1.1.0\", features = [\"async\"] }",
+        },
+    ]
+    assert plan.init_steps == [
+        InitStep.HalInit { cpu_clock_max: true },
+        InitStep.ConsoleInit { transport: "usb-serial-jtag" },
+        InitStep.RtosStart { timer: "TIMG0" },
+        InitStep.BusInit { name: "i2c0", kind: "i2c" },
+        InitStep.DeviceInit { name: "temp_a", driver: "tmp102" },
+        InitStep.DeviceInit { name: "temp_b", driver: "tmp102" },
+        InitStep.ConstructContext,
+    ]
+}
+
+test "marks a single-device bus as exclusive" {
+    let plan = lower_esp_hal(esp32gorge.core.SystemIR {
+        devices: [
+            esp32gorge.core.DeviceDecl {
+                id: "temp_a",
+                kind: "tmp102",
+                bus: Option.Some("i2c0"),
+                address: Option.Some(0x48),
+            },
+        ],
+        ..shared_i2c_ir()
+    })
+    assert plan.buses[0].shared == false
+    assert plan.devices[0].shared == false
+    assert plan.cargo_dependencies == [
+        CargoDepPlan { name: "tmp1x2", spec: "tmp1x2 = \"1.1.0\"" },
     ]
 }
 

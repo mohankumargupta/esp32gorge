@@ -1,0 +1,19 @@
+# Driver manifest for crates.io embedded-hal drivers.
+#
+# Each entry describes a device tag that can be used in `# devices`:
+# - crate: crates.io crate name
+# - version: version requirement written to the generated Cargo.toml
+# - bus: required bus trait ("i2c" or "spi")
+# - addresses: valid 7-bit I2C addresses (decimal)
+# - async: whether the driver supports embedded-hal-async
+# - async_feature: Cargo feature that enables async support
+# - init: init template metadata key used by the Rust templates
+
+[drivers.tmp102]
+crate = "tmp1x2"
+version = "1.1.0"
+bus = "i2c"
+addresses = [72, 73, 74, 75]
+async = true
+async_feature = "async"
+init = "tmp1x2"

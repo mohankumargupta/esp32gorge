@@ -239,6 +239,67 @@ fn parse_gpio_pin(text: str, at: SourcePos, tag: str) -> u8 fails { ResolveError
     }
 }
 
+fn hex_value(b: u8) -> Option<u64> {
+    if b >= 0x30u8 && b <= 0x39u8 {
+        return Option.Some((b - 0x30u8).to_u64())
+    }
+    if b >= 0x61u8 && b <= 0x66u8 {
+        return Option.Some((b - 0x61u8).to_u64() + 10)
+    }
+    if b >= 0x41u8 && b <= 0x46u8 {
+        return Option.Some((b - 0x41u8).to_u64() + 10)
+    }
+    Option.None
+}
+
+fn parse_address(text: str, at: SourcePos, tag: str) -> u64 fails { ResolveError } {
+    if text.starts_with("0x") {
+        if text.len() <= 2 {
+            fail ResolveError {
+                kind: ResolveErrorKind.InvalidValue,
+                at: at,
+                detail: "invalid address '${text}' on <${tag}> (expected decimal or 0x-prefixed hex)",
+            }
+        }
+        let value: u64 = 0
+        let i: u64 = 2
+        while i < text.len() {
+            let Option.Some(digit) = hex_value(text.byte(i)) else {
+                fail ResolveError {
+                    kind: ResolveErrorKind.InvalidValue,
+                    at: at,
+                    detail: "invalid address '${text}' on <${tag}> (expected decimal or 0x-prefixed hex)",
+                }
+            }
+            value = value * 16 + digit
+            if value > 255 {
+                fail ResolveError {
+                    kind: ResolveErrorKind.InvalidValue,
+                    at: at,
+                    detail: "address '${text}' on <${tag}> is out of range (0-255)",
+                }
+            }
+            i = i + 1
+        }
+        return value
+    }
+    let Option.Some(value) = parse_decimal_u64(text) else {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "invalid address '${text}' on <${tag}> (expected decimal or 0x-prefixed hex)",
+        }
+    }
+    if value > 255 {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "address '${text}' on <${tag}> is out of range (0-255)",
+        }
+    }
+    value
+}
+
 fn parse_direction(text: str, at: SourcePos, tag: str) -> GpioDirection fails { ResolveError } {
     if text == "input" {
         return GpioDirection.Input
@@ -263,13 +324,14 @@ fn check_handle_name(name: str, at: SourcePos, tag: str) fails { ResolveError } 
     }
 }
 
-fn claim_pin(
+fn claim_pin_attr(
     el: RawElement,
+    attr_name: str,
     id: str,
     mut resources: Vec<ResourceDecl>,
     mut uses: Vec<ResourceUse>,
 ) -> u8 fails { ResolveError } {
-    let gpio_text = required_attr(el, "gpio")?
+    let gpio_text = required_attr(el, attr_name)?
     let pin = parse_gpio_pin(gpio_text, el.at, el.tag)?
     let resource_id = ensure_resource(mut resources, move ResourceKind.Pin(pin))
     uses.push(ResourceUse {
@@ -278,6 +340,241 @@ fn claim_pin(
         mode: OwnershipMode.Exclusive,
     })
     pin
+}
+
+fn claim_pin(
+    el: RawElement,
+    id: str,
+    mut resources: Vec<ResourceDecl>,
+    mut uses: Vec<ResourceUse>,
+) -> u8 fails { ResolveError } {
+    claim_pin_attr(el, "gpio", id, mut resources, mut uses)?
+}
+
+fn optional_attr(el: RawElement, attr_name: str) -> Option<str> {
+    for attr in el.attributes {
+        if attr.name == attr_name {
+            return Option.Some(attr.value.clone())
+        }
+    }
+    Option.None
+}
+
+fn parse_decimal_u64(text: str) -> Option<u64> {
+    if text.is_empty() {
+        return Option.None
+    }
+    let value: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b < 0x30u8 || b > 0x39u8 {
+            return Option.None
+        }
+        value = value * 10 + (b - 0x30u8).to_u64()
+        i = i + 1
+    }
+    Option.Some(value)
+}
+
+fn parse_frequency(text: str, at: SourcePos, tag: str) -> u64 fails { ResolveError } {
+    let digits = ""
+    let multiplier: u64 = 1
+    if text.ends_with("MHz") {
+        digits = text[0..text.len() - 3].clone()
+        multiplier = 1000000
+    } else if text.ends_with("kHz") {
+        digits = text[0..text.len() - 3].clone()
+        multiplier = 1000
+    } else if text.ends_with("Hz") {
+        digits = text[0..text.len() - 2].clone()
+    } else {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "invalid frequency '${text}' on <${tag}> (expected a number with Hz, kHz, or MHz)",
+        }
+    }
+    let Option.Some(value) = parse_decimal_u64(digits) else {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "invalid frequency '${text}' on <${tag}> (expected a number with Hz, kHz, or MHz)",
+        }
+    }
+    if value == 0 {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "frequency on <${tag}> must be greater than zero",
+        }
+    }
+    value * multiplier
+}
+
+fn parse_baud_rate(text: str, at: SourcePos, tag: str) -> u64 fails { ResolveError } {
+    let Option.Some(value) = parse_decimal_u64(text) else {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "invalid baud_rate '${text}' on <${tag}> (expected a positive integer)",
+        }
+    }
+    if value == 0 {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "baud_rate on <${tag}> must be greater than zero",
+        }
+    }
+    value
+}
+
+fn parse_spi_mode(text: str, at: SourcePos, tag: str) -> str fails { ResolveError } {
+    if text == "0" || text == "1" || text == "2" || text == "3" {
+        return text.clone()
+    }
+    fail ResolveError {
+        kind: ResolveErrorKind.InvalidValue,
+        at: at,
+        detail: "invalid mode '${text}' on <${tag}> (expected 0, 1, 2, or 3)",
+    }
+}
+
+// Bus ids name the hardware block: i2c0 -> I2C0, spi2 -> SPI2, uart1 -> UART1.
+fn bus_peripheral(tag: str, id: str, at: SourcePos) -> str fails { ResolveError } {
+    let valid = id.starts_with(tag) && id.len() > tag.len()
+    let digits = ""
+    if valid {
+        digits = id[tag.len()..id.len()].clone()
+        let i: u64 = 0
+        while i < digits.len() {
+            let b = digits.byte(i)
+            if b < 0x30u8 || b > 0x39u8 {
+                valid = false
+            }
+            i = i + 1
+        }
+    }
+    if !valid {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "invalid id '${id}' on <${tag}> (expected '${tag}' plus an instance number, e.g. '${tag}0')",
+        }
+    }
+    let prefix = if tag == "i2c" {
+        "I2C"
+    } else if tag == "spi" {
+        "SPI"
+    } else {
+        "UART"
+    }
+    "${prefix}${digits}"
+}
+
+fn claim_peripheral(
+    id: str,
+    peripheral: str,
+    mut resources: Vec<ResourceDecl>,
+    mut uses: Vec<ResourceUse>,
+) {
+    let _ = id
+    let _ = uses
+    let _ = ensure_resource(mut resources, ResourceKind.Peripheral(peripheral.clone()))
+}
+
+fn resolve_i2c(
+    el: RawElement,
+    mut resources: Vec<ResourceDecl>,
+    mut uses: Vec<ResourceUse>,
+    mut buses: Vec<BusDecl>,
+) fails { ResolveError } {
+    check_attributes(el, ["id", "sda", "scl", "frequency"])?
+    let id = required_attr(el, "id")?
+    check_handle_name(id, el.at, el.tag)?
+    let peripheral = bus_peripheral(el.tag, id, el.at)?
+    let frequency = parse_frequency(required_attr(el, "frequency")?, el.at, el.tag)?
+    let sda = claim_pin_attr(el, "sda", id, mut resources, mut uses)?
+    let scl = claim_pin_attr(el, "scl", id, mut resources, mut uses)?
+    claim_peripheral(id, peripheral, mut resources, mut uses)
+    buses.push(BusDecl {
+        id: id,
+        kind: BusKind.I2c,
+        peripheral: peripheral,
+        rate: frequency,
+        mode: Option.None,
+        pins: [
+            BusPin { role: "sda", pin: sda },
+            BusPin { role: "scl", pin: scl },
+        ],
+    })
+}
+
+fn resolve_spi(
+    el: RawElement,
+    mut resources: Vec<ResourceDecl>,
+    mut uses: Vec<ResourceUse>,
+    mut buses: Vec<BusDecl>,
+) fails { ResolveError } {
+    check_attributes(el, ["id", "sclk", "mosi", "miso", "mode", "frequency"])?
+    let id = required_attr(el, "id")?
+    check_handle_name(id, el.at, el.tag)?
+    let peripheral = bus_peripheral(el.tag, id, el.at)?
+    let frequency = parse_frequency(required_attr(el, "frequency")?, el.at, el.tag)?
+    let mode = parse_spi_mode(required_attr(el, "mode")?, el.at, el.tag)?
+    let sclk = claim_pin_attr(el, "sclk", id, mut resources, mut uses)?
+    let mosi = claim_pin_attr(el, "mosi", id, mut resources, mut uses)?
+    let pins: Vec<BusPin> = [
+        BusPin { role: "sclk", pin: sclk },
+        BusPin { role: "mosi", pin: mosi },
+    ]
+    if optional_attr(el, "miso") is .Some(miso_text) {
+        let miso = parse_gpio_pin(miso_text, el.at, el.tag)?
+        let resource_id = ensure_resource(mut resources, ResourceKind.Pin(miso))
+        uses.push(ResourceUse {
+            resource_id: resource_id,
+            owner_id: id.clone(),
+            mode: OwnershipMode.Exclusive,
+        })
+        pins.push(BusPin { role: "miso", pin: miso })
+    }
+    claim_peripheral(id, peripheral, mut resources, mut uses)
+    buses.push(BusDecl {
+        id: id,
+        kind: BusKind.Spi,
+        peripheral: peripheral,
+        rate: frequency,
+        mode: Option.Some(mode),
+        pins: pins,
+    })
+}
+
+fn resolve_uart(
+    el: RawElement,
+    mut resources: Vec<ResourceDecl>,
+    mut uses: Vec<ResourceUse>,
+    mut buses: Vec<BusDecl>,
+) fails { ResolveError } {
+    check_attributes(el, ["id", "tx", "rx", "baud_rate"])?
+    let id = required_attr(el, "id")?
+    check_handle_name(id, el.at, el.tag)?
+    let peripheral = bus_peripheral(el.tag, id, el.at)?
+    let baud_rate = parse_baud_rate(required_attr(el, "baud_rate")?, el.at, el.tag)?
+    let tx = claim_pin_attr(el, "tx", id, mut resources, mut uses)?
+    let rx = claim_pin_attr(el, "rx", id, mut resources, mut uses)?
+    claim_peripheral(id, peripheral, mut resources, mut uses)
+    buses.push(BusDecl {
+        id: id,
+        kind: BusKind.Uart,
+        peripheral: peripheral,
+        rate: baud_rate,
+        mode: Option.None,
+        pins: [
+            BusPin { role: "tx", pin: tx },
+            BusPin { role: "rx", pin: rx },
+        ],
+    })
 }
 
 // <gpio> in # devices is the raw pin escape hatch: it exposes a linearly
@@ -320,6 +617,137 @@ fn resolve_device(
         pin: pin,
         direction: required,
     })
+}
+
+fn find_bus(buses: Vec<BusDecl>, bus_id: str) -> Option<BusDecl> {
+    for bus in buses {
+        if bus.id == bus_id {
+            let pins: Vec<BusPin> = []
+            for pin in bus.pins {
+                pins.push(BusPin { role: pin.role.clone(), pin: pin.pin })
+            }
+            let mode: Option<str> = Option.None
+            if bus.mode is .Some(value) {
+                mode = Option.Some(value.clone())
+            }
+            return Option.Some(BusDecl {
+                id: bus.id.clone(),
+                kind: bus.kind,
+                peripheral: bus.peripheral.clone(),
+                rate: bus.rate,
+                mode: mode,
+                pins: pins,
+            })
+        }
+    }
+    Option.None
+}
+
+fn find_resource_id(resources: Vec<ResourceDecl>, kind: ResourceKind) -> Option<ResourceId> {
+    for decl in resources {
+        if decl.kind == kind {
+            return Option.Some(decl.id)
+        }
+    }
+    Option.None
+}
+
+// Resolve a driver device from the manifest (for example <tmp102>).
+fn resolve_bus_device(
+    el: RawElement,
+    execution: ExecutionModel,
+    buses: Vec<BusDecl>,
+    mut devices: Vec<DeviceDecl>,
+) fails { ResolveError } {
+    check_attributes(el, ["id", "bus", "address"])?
+    let id = required_attr(el, "id")?
+    check_handle_name(id, el.at, el.tag)?
+    let Option.Some(spec) = driver_spec(el.tag) else {
+        fail ResolveError {
+            kind: ResolveErrorKind.UnknownElement,
+            at: el.at,
+            detail: "unknown device driver <${el.tag}>",
+        }
+    }
+    if execution == ExecutionModel.Async && !spec.async_support {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: el.at,
+            detail: "<${el.tag}> does not support async execution (runtime is 'async')",
+        }
+    }
+    let bus_ref = required_attr(el, "bus")?
+    if !bus_ref.starts_with("$") || bus_ref.len() <= 1 {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: el.at,
+            detail: "attribute 'bus' on <${el.tag}> must be a bus reference like '$$i2c0'",
+        }
+    }
+    let bus_id = bus_ref[1..bus_ref.len()].clone()
+    let Option.Some(bus) = find_bus(buses, bus_id) else {
+        fail ResolveError {
+            kind: ResolveErrorKind.UnknownReference,
+            at: el.at,
+            detail: "unknown bus reference '${bus_ref}' on <${el.tag}>",
+        }
+    }
+    let bus_kind = if bus.kind == BusKind.I2c { "i2c" } else if bus.kind == BusKind.Spi { "spi" } else { "uart" }
+    if spec.bus != bus_kind {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: el.at,
+            detail: "<${el.tag}> requires a '${spec.bus}' bus but '${bus_ref}' is a '${bus_kind}' bus",
+        }
+    }
+    let address_text = required_attr(el, "address")?
+    let address = parse_address(address_text, el.at, el.tag)?
+    if !driver_accepts_address(el.tag, address) {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: el.at,
+            detail: "address '${address_text}' on <${el.tag}> is not valid for this driver",
+        }
+    }
+    devices.push(DeviceDecl {
+        id: id,
+        kind: el.tag.clone(),
+        bus: Option.Some(bus_id),
+        address: Option.Some(address),
+    })
+}
+
+fn count_devices_on_list(devices: Vec<DeviceDecl>, bus_id: str) -> u64 {
+    let count: u64 = 0
+    for device in devices {
+        if device.bus is .Some(bus) {
+            if bus == bus_id {
+                count = count + 1
+            }
+        }
+    }
+    count
+}
+
+fn add_device_bus_uses(
+    devices: Vec<DeviceDecl>,
+    buses: Vec<BusDecl>,
+    resources: Vec<ResourceDecl>,
+    mut uses: Vec<ResourceUse>,
+) {
+    for device in devices {
+        if device.bus is .Some(bus_id) {
+            if find_bus(buses, bus_id) is .Some(bus) {
+                if find_resource_id(resources, ResourceKind.Peripheral(bus.peripheral)) is .Some(resource_id) {
+                    uses.push(ResourceUse {
+                        resource_id: resource_id,
+                        owner_id: device.id.clone(),
+                        mode: bus_ownership_for_device_count(count_devices_on_list(devices, bus_id)),
+                    })
+                }
+            }
+        }
+    }
 }
 
 fn is_nested_under(child: str, parent: str) -> bool {
@@ -677,6 +1105,8 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
 
     let resources: Vec<ResourceDecl> = []
     let uses: Vec<ResourceUse> = []
+    let buses: Vec<BusDecl> = []
+    let devices: Vec<DeviceDecl> = []
     let handles: Vec<AppHandle> = []
     let p_i: u64 = 0
     while p_i < raw.sections[peripherals_idx].elements.len() {
@@ -687,6 +1117,12 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
                 at: el.at,
                 detail: "<gpio> is not allowed in # peripherals; declare pins on devices in # devices with gpio=\"gpioN\" (e.g. gpio=\"gpio4\")",
             }
+        } else if el.tag == "i2c" {
+            resolve_i2c(el, mut resources, mut uses, mut buses)?
+        } else if el.tag == "spi" {
+            resolve_spi(el, mut resources, mut uses, mut buses)?
+        } else if el.tag == "uart" {
+            resolve_uart(el, mut resources, mut uses, mut buses)?
         } else {
             fail ResolveError {
                 kind: ResolveErrorKind.UnknownElement,
@@ -720,6 +1156,8 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
             )?
         } else if el.tag == "gpio" {
             resolve_raw_gpio(el, mut resources, mut uses, mut handles)?
+        } else if driver_exists(el.tag) {
+            resolve_bus_device(el, execution, buses, mut devices)?
         } else {
             fail ResolveError {
                 kind: ResolveErrorKind.UnknownElement,
@@ -730,6 +1168,8 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
         d_i = d_i + 1
     }
 
+    add_device_bus_uses(devices, buses, resources, mut uses)
+
     let ir = SystemIR {
         name: project_name,
         title: raw.sections[header_idx].title.clone(),
@@ -739,6 +1179,8 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
         capabilities: capabilities,
         resources: resources,
         uses: uses,
+        buses: buses,
+        devices: devices,
         app_surface: AppSurface {
             delay_async: execution == ExecutionModel.Async,
             handles: handles,
