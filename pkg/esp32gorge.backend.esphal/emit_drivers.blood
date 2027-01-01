@@ -3,46 +3,41 @@ namespace esp32gorge.backend.esphal
 // Exhaustive crate-backed bus device emitters. Every DriverKind arm is
 // explicit so adding a driver without an emitter fails at compile time.
 
-fn device_bus_expr(kind: esp32gorge.core.DriverKind, bus_id: str, shared: bool, runtime: esp32gorge.core.ExecutionModel) -> str {
+fn i2c_device_bus_expr(bus_id: str, shared: bool, runtime: esp32gorge.core.ExecutionModel) -> str {
     let local = "__gorge_${bus_id}"
-    let shared_ref = "${local}_bus"
+    if shared {
+        let shared_ref = "${local}_bus"
+        if is_async(runtime) {
+            return "embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(${shared_ref})"
+        }
+        return "embedded_hal_bus::i2c::RefCellDevice::new(${shared_ref})"
+    }
+    local
+}
+
+fn tmp123_bus_expr(bus_id: str, cs_pin: str, shared: bool, runtime: esp32gorge.core.ExecutionModel) -> str {
+    if shared {
+        if is_async(runtime) {
+            return "embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice::new(__gorge_${bus_id}_bus, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default()))"
+        }
+        return "embedded_hal_bus::spi::RefCellDevice::new(__gorge_${bus_id}_bus, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default()), esp_hal::delay::Delay::new()).unwrap()"
+    }
+    "__gorge_${bus_id}"
+}
+
+fn tmp123_cs_arg(cs_pin: str, shared: bool) -> str {
+    if shared {
+        return "None"
+    }
+    "Some(Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default()))"
+}
+
+fn device_bus_expr(kind: esp32gorge.core.DriverKind, bus_id: str, shared: bool, runtime: esp32gorge.core.ExecutionModel) -> str {
     match kind {
-        esp32gorge.core.DriverKind.Tmp102 => {
-            if shared {
-                if is_async(runtime) {
-                    return "embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(${shared_ref})"
-                }
-                return "embedded_hal_bus::i2c::RefCellDevice::new(${shared_ref})"
-            }
-            local
-        }
-        esp32gorge.core.DriverKind.Sht31 => {
-            if shared {
-                if is_async(runtime) {
-                    return "embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(${shared_ref})"
-                }
-                return "embedded_hal_bus::i2c::RefCellDevice::new(${shared_ref})"
-            }
-            local
-        }
-        esp32gorge.core.DriverKind.Ads1115 => {
-            if shared {
-                if is_async(runtime) {
-                    return "embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(${shared_ref})"
-                }
-                return "embedded_hal_bus::i2c::RefCellDevice::new(${shared_ref})"
-            }
-            local
-        }
-        esp32gorge.core.DriverKind.Bq27220 => {
-            if shared {
-                if is_async(runtime) {
-                    return "embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(${shared_ref})"
-                }
-                return "embedded_hal_bus::i2c::RefCellDevice::new(${shared_ref})"
-            }
-            local
-        }
+        esp32gorge.core.DriverKind.Tmp102 => i2c_device_bus_expr(bus_id, shared, runtime),
+        esp32gorge.core.DriverKind.Sht31 => i2c_device_bus_expr(bus_id, shared, runtime),
+        esp32gorge.core.DriverKind.Ads1115 => i2c_device_bus_expr(bus_id, shared, runtime),
+        esp32gorge.core.DriverKind.Bq27220 => i2c_device_bus_expr(bus_id, shared, runtime),
         esp32gorge.core.DriverKind.Tmp123 => "__gorge_${bus_id}",
         esp32gorge.core.DriverKind.Mhz19b => "__gorge_${bus_id}",
     }
@@ -166,16 +161,9 @@ pub fn emit_bus_device(
         esp32gorge.core.DriverKind.Tmp123 => {
             out.imports.push("use crate::drivers::tmp123::Tmp123;")
             let cs_pin = addr_text(device.cs)
-            let cs = "Some(Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default()))"
-            if shared {
-                if is_async(runtime) {
-                    out.init_stmts.push("let ${local} = Tmp123::new(embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice::new(__gorge_${bus_id}_bus, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default())), None);")
-                } else {
-                    out.init_stmts.push("let ${local} = Tmp123::new(embedded_hal_bus::spi::RefCellDevice::new(__gorge_${bus_id}_bus, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default()), esp_hal::delay::Delay::new()).unwrap(), None);")
-                }
-            } else {
-                out.init_stmts.push("let ${local} = Tmp123::new(${bus_expr}, ${cs});")
-            }
+            let bus_arg = tmp123_bus_expr(bus_id, cs_pin, shared, runtime)
+            let cs_arg = tmp123_cs_arg(cs_pin, shared)
+            out.init_stmts.push("let ${local} = Tmp123::new(${bus_arg}, ${cs_arg});")
             out.extra_files.push(esp32gorge.core.Artifact.new("src/drivers/tmp123.rs", emit_raw_tmp123(runtime)))
             if is_async(runtime) {
                 out.deps.push(CargoDep { name: "embassy-embedded-hal", version: "0.6.0", features: [] })

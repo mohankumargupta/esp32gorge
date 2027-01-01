@@ -60,13 +60,70 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
         return ir
     }
 
-    resolve_gpio(project, subs, mut board, mut ir)
-    resolve_buses(project, subs, mut board, mut ir)
-    resolve_pwm(project, subs, mut board, mut ir)
-    resolve_wifi(project, subs, mut ir)
-    resolve_adc(project, subs, mut board, mut ir)
-    resolve_ws2812(project, subs, mut board, mut ir)
-    resolve_devices(project, subs, mut board, mut ir)
+    let pwm_ready = prepare_pwm(project, mut board)
+
+    // Central tag router: each family only sees elements tagged for it, so
+    // adding a family never requires editing another family's resolver.
+    let peripherals_idx = section_index(project, "peripherals")
+    if peripherals_idx is .Some(si) {
+        let section = project.sections[si]
+        let ledc_index: u8 = 0
+        let i: u64 = 0
+        while i < section.elements.len() {
+            let el = section.elements[i]
+            if el.tag == "i2c" {
+                resolve_i2c(el, subs, mut board, mut ir)
+            } else if el.tag == "spi" {
+                resolve_spi(el, subs, mut board, mut ir)
+            } else if el.tag == "uart" {
+                resolve_uart(el, subs, mut board, mut ir)
+            } else if el.tag == "ledc" {
+                if pwm_ready {
+                    ledc_index = resolve_ledc_element(el, subs, ledc_index, mut ir)
+                }
+            } else if el.tag == "wifi" {
+                resolve_wifi_element(el, subs, mut ir)
+            } else if el.tag == "gpio" {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.UnknownTag,
+                    "<gpio> is not a peripheral; declare it in # devices",
+                )
+            } else {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.UnknownTag,
+                    "unknown peripheral tag <${el.tag}>",
+                )
+            }
+            i = i + 1
+        }
+    }
+
+    let devices_idx = section_index(project, "devices")
+    if devices_idx is .Some(si) {
+        let section = project.sections[si]
+        let i: u64 = 0
+        while i < section.elements.len() {
+            let el = section.elements[i]
+            if el.tag == "led" || el.tag == "button" || el.tag == "gpio" {
+                resolve_gpio_element(el, subs, mut board, mut ir)
+            } else if el.tag == "pwm" {
+                if pwm_ready {
+                    resolve_pwm_element(el, subs, mut board, mut ir)
+                }
+            } else if el.tag == "adc" {
+                resolve_adc_element(el, subs, mut board, mut ir)
+            } else if el.tag == "ws2812" {
+                resolve_ws2812_element(el, subs, mut board, mut ir)
+            } else {
+                resolve_device_element(el, subs, mut board, mut ir)
+            }
+            i = i + 1
+        }
+    }
+
+    link_ws2812_edges(mut ir)
     ir
 }
 

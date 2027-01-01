@@ -3,142 +3,6 @@ namespace esp32gorge.backend.esphal
 // Lowers a resolved SystemIR into a complete Rust crate as Vec<Artifact>.
 // Pure: no host IO, no template engine, no Cargo.toml patching.
 
-fn find_bus_node(
-    ir: esp32gorge.core.SystemIR,
-    nodes: Vec<u32>,
-    bus_id: str,
-) -> Option<u32> {
-    let i: u64 = 0
-    while i < ir.components.len() {
-        let comp = ir.components[i].clone()
-        match comp {
-            esp32gorge.core.Component.I2cBus(bus) => {
-                if bus.id == bus_id {
-                    return Option.Some(nodes[i])
-                }
-            }
-            esp32gorge.core.Component.SpiBus(bus) => {
-                if bus.id == bus_id {
-                    return Option.Some(nodes[i])
-                }
-            }
-            esp32gorge.core.Component.UartBus(bus) => {
-                if bus.id == bus_id {
-                    return Option.Some(nodes[i])
-                }
-            }
-            esp32gorge.core.Component.Gpio(_) => {}
-            esp32gorge.core.Component.BusDevice(_) => {}
-            esp32gorge.core.Component.PwmTimer(_) => {}
-            esp32gorge.core.Component.PwmChannel(_) => {}
-            esp32gorge.core.Component.AdcChannel(_) => {}
-            esp32gorge.core.Component.Ws2812(_) => {}
-            esp32gorge.core.Component.Wifi(_) => {}
-        }
-        i = i + 1
-    }
-    Option.None
-}
-
-fn find_timer_node(
-    ir: esp32gorge.core.SystemIR,
-    nodes: Vec<u32>,
-    timer_id: str,
-) -> Option<u32> {
-    let i: u64 = 0
-    while i < ir.components.len() {
-        let comp = ir.components[i].clone()
-        match comp {
-            esp32gorge.core.Component.PwmTimer(timer) => {
-                if timer.id == timer_id {
-                    return Option.Some(nodes[i])
-                }
-            }
-            esp32gorge.core.Component.Gpio(_) => {}
-            esp32gorge.core.Component.I2cBus(_) => {}
-            esp32gorge.core.Component.SpiBus(_) => {}
-            esp32gorge.core.Component.UartBus(_) => {}
-            esp32gorge.core.Component.BusDevice(_) => {}
-            esp32gorge.core.Component.PwmChannel(_) => {}
-            esp32gorge.core.Component.AdcChannel(_) => {}
-            esp32gorge.core.Component.Ws2812(_) => {}
-            esp32gorge.core.Component.Wifi(_) => {}
-        }
-        i = i + 1
-    }
-    Option.None
-}
-
-fn find_ws2812_first_node(
-    ir: esp32gorge.core.SystemIR,
-    nodes: Vec<u32>,
-) -> Option<u32> {
-    let i: u64 = 0
-    while i < ir.components.len() {
-        let comp = ir.components[i].clone()
-        match comp {
-            esp32gorge.core.Component.Ws2812(strip) => {
-                if strip.channel == 0u8 {
-                    return Option.Some(nodes[i])
-                }
-            }
-            esp32gorge.core.Component.Gpio(_) => {}
-            esp32gorge.core.Component.I2cBus(_) => {}
-            esp32gorge.core.Component.SpiBus(_) => {}
-            esp32gorge.core.Component.UartBus(_) => {}
-            esp32gorge.core.Component.BusDevice(_) => {}
-            esp32gorge.core.Component.PwmTimer(_) => {}
-            esp32gorge.core.Component.PwmChannel(_) => {}
-            esp32gorge.core.Component.AdcChannel(_) => {}
-            esp32gorge.core.Component.Wifi(_) => {}
-        }
-        i = i + 1
-    }
-    Option.None
-}
-
-fn has_ws2812_channels(ir: esp32gorge.core.SystemIR) -> bool {
-    let i: u64 = 0
-    while i < ir.components.len() {
-        let comp = ir.components[i].clone()
-        match comp {
-            esp32gorge.core.Component.Ws2812(_) => { return true }
-            esp32gorge.core.Component.Gpio(_) => {}
-            esp32gorge.core.Component.I2cBus(_) => {}
-            esp32gorge.core.Component.SpiBus(_) => {}
-            esp32gorge.core.Component.UartBus(_) => {}
-            esp32gorge.core.Component.BusDevice(_) => {}
-            esp32gorge.core.Component.PwmTimer(_) => {}
-            esp32gorge.core.Component.PwmChannel(_) => {}
-            esp32gorge.core.Component.AdcChannel(_) => {}
-            esp32gorge.core.Component.Wifi(_) => {}
-        }
-        i = i + 1
-    }
-    false
-}
-
-fn has_adc_channels(ir: esp32gorge.core.SystemIR) -> bool {
-    let i: u64 = 0
-    while i < ir.components.len() {
-        let comp = ir.components[i].clone()
-        match comp {
-            esp32gorge.core.Component.AdcChannel(_) => { return true }
-            esp32gorge.core.Component.Gpio(_) => {}
-            esp32gorge.core.Component.I2cBus(_) => {}
-            esp32gorge.core.Component.SpiBus(_) => {}
-            esp32gorge.core.Component.UartBus(_) => {}
-            esp32gorge.core.Component.BusDevice(_) => {}
-            esp32gorge.core.Component.PwmTimer(_) => {}
-            esp32gorge.core.Component.PwmChannel(_) => {}
-            esp32gorge.core.Component.Ws2812(_) => {}
-            esp32gorge.core.Component.Wifi(_) => {}
-        }
-        i = i + 1
-    }
-    false
-}
-
 pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact> fails { esp32gorge.core.LowerError } {
     let target = esphal_target(ir.policy.chip)
     let .Some(hal_target) = target else { fail esp32gorge.core.LowerError.UnknownTarget }
@@ -168,7 +32,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 comp_nodes.push(node)
             }
             esp32gorge.core.Component.I2cBus(bus) => {
-                let shared = bus_device_count(ir, bus.id) > 1u64
+                let shared = ir.bus_device_count(bus.id) > 1u64
                 let id = bus.id.clone()
                 let emission = emit_i2c_bus(bus, shared, runtime)
                 emissions.push(emission)
@@ -178,7 +42,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 comp_nodes.push(node)
             }
             esp32gorge.core.Component.SpiBus(bus) => {
-                let shared = bus_device_count(ir, bus.id) > 1u64
+                let shared = ir.bus_device_count(bus.id) > 1u64
                 let id = bus.id.clone()
                 let emission = emit_spi_bus(bus, shared, runtime)
                 emissions.push(emission)
@@ -196,17 +60,13 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 comp_nodes.push(node)
             }
             esp32gorge.core.Component.BusDevice(device) => {
-                let shared = bus_device_count(ir, device.bus_id) > 1u64
+                let shared = ir.bus_device_count(device.bus_id) > 1u64
                 let id = device.id.clone()
                 let bus_id = device.bus_id.clone()
                 let emission = emit_bus_device(device, bus_id, shared, runtime)
                 emissions.push(emission)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                let maybe_bus = find_bus_node(ir, comp_nodes, bus_id)
-                if maybe_bus is .Some(bus_node) {
-                    dag.add_edge(bus_node, node)
-                }
                 comp_nodes.push(node)
             }
             esp32gorge.core.Component.PwmTimer(timer) => {
@@ -219,15 +79,10 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             }
             esp32gorge.core.Component.PwmChannel(channel) => {
                 let id = channel.id.clone()
-                let timer_id = channel.timer_id.clone()
                 let emission = emit_pwm_channel(channel)
                 emissions.push(emission)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                let maybe_timer = find_timer_node(ir, comp_nodes, timer_id)
-                if maybe_timer is .Some(timer_node) {
-                    dag.add_edge(timer_node, node)
-                }
                 comp_nodes.push(node)
             }
             esp32gorge.core.Component.AdcChannel(channel) => {
@@ -240,17 +95,10 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             }
             esp32gorge.core.Component.Ws2812(strip) => {
                 let id = strip.id.clone()
-                let channel = strip.channel
                 let emission = emit_ws2812_channel(strip, runtime)
                 emissions.push(emission)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                if channel != 0u8 {
-                    let maybe_first = find_ws2812_first_node(ir, comp_nodes)
-                    if maybe_first is .Some(first_node) {
-                        dag.add_edge(first_node, node)
-                    }
-                }
                 comp_nodes.push(node)
             }
             esp32gorge.core.Component.Wifi(wifi) => {
@@ -263,6 +111,17 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             }
         }
         i = i + 1
+    }
+
+    let e: u64 = 0
+    while e < ir.edges.len() {
+        let ir_edge = ir.edges[e]
+        let from_index = ir_edge.from.id.to_u64()
+        let to_index = ir_edge.to.id.to_u64()
+        if from_index < comp_nodes.len() && to_index < comp_nodes.len() {
+            dag.add_edge(comp_nodes[to_index], comp_nodes[from_index])
+        }
+        e = e + 1
     }
 
     let bind = dag.add_node(InitStage.ContextBind, "context")
@@ -292,22 +151,34 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
 
     let extra_files: Vec<esp32gorge.core.Artifact> = []
     let driver_modules: Vec<str> = []
+    let lib_modules: Vec<str> = []
     let ei: u64 = 0
     while ei < emissions.len() {
         for extra in emissions[ei].extra_files {
             let path = extra.path.clone()
-            let seen = false
+            let existing: u64 = extra_files.len()
             let x: u64 = 0
             while x < extra_files.len() {
                 if extra_files[x].path == path {
-                    seen = true
+                    existing = x
+                    break
                 }
                 x = x + 1
             }
-            if !seen {
+            if existing < extra_files.len() {
+                if extra_files[existing].content != extra.content {
+                    let combined = extra_files[existing].content.clone()
+                    combined.push(extra.content)
+                    extra_files[existing].content = combined
+                }
+            } else {
                 if path.starts_with("src/drivers/") && path.ends_with(".rs") {
                     let name = path[12..path.len() - 3].clone()
                     push_unique(mut driver_modules, name)
+                    push_unique(mut lib_modules, "drivers")
+                } else if path.starts_with("src/") && path.ends_with(".rs") && !path.starts_with("src/bin/") {
+                    let name = path[4..path.len() - 3].clone()
+                    push_unique(mut lib_modules, name)
                 }
                 extra_files.push(extra.clone())
             }
@@ -316,12 +187,6 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
     }
 
     let artifacts: Vec<esp32gorge.core.Artifact> = []
-    let has_ws2812 = has_ws2812_channels(ir)
-    if has_ws2812 {
-        push_unique(mut driver_modules, "ws2812")
-    }
-    let has_drivers = extra_files.len() > 0 || has_ws2812
-    let has_adc = has_adc_channels(ir)
     artifacts.push(esp32gorge.core.Artifact.new("Cargo.toml", emit_cargo_toml(ir.policy, deps)))
     artifacts.push(esp32gorge.core.Artifact.new(".cargo/config.toml", emit_cargo_config(hal_target)))
     artifacts.push(esp32gorge.core.Artifact.new(".cargo/esp-config.toml", emit_esp_config()))
@@ -329,24 +194,17 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
     artifacts.push(esp32gorge.core.Artifact.new("rust-toolchain.toml", emit_rust_toolchain(hal_target)))
     artifacts.push(esp32gorge.core.Artifact.new(".gitignore", emit_gitignore()))
     artifacts.push(esp32gorge.core.Artifact.new(".clippy.toml", emit_clippy_toml()))
-    let modules = CrateModules { has_drivers: has_drivers, has_adc: has_adc }
-    artifacts.push(esp32gorge.core.Artifact.new("src/lib.rs", emit_lib_rs(runtime, modules)))
+    artifacts.push(esp32gorge.core.Artifact.new("src/lib.rs", emit_lib_rs(runtime, lib_modules)))
     artifacts.push(esp32gorge.core.Artifact.new("src/bin/main.rs", emit_main_rs(ir.policy)))
     artifacts.push(esp32gorge.core.Artifact.new("src/platform.rs", emit_platform(ir, emissions, dag, schedule)))
     artifacts.push(esp32gorge.core.Artifact.new("src/context.rs", emit_context(runtime, emissions)))
 
-    if has_drivers {
+    if driver_modules.len() > 0 {
         let mod_rs: str = ""
         for name in driver_modules {
             mod_rs.push("pub mod ${name};\n")
         }
         artifacts.push(esp32gorge.core.Artifact.new("src/drivers/mod.rs", mod_rs))
-    }
-    if has_ws2812 {
-        artifacts.push(esp32gorge.core.Artifact.new("src/drivers/ws2812.rs", emit_ws2812_module(ir, runtime)))
-    }
-    if has_adc {
-        artifacts.push(esp32gorge.core.Artifact.new("src/adc.rs", emit_adc_module(ir, runtime)))
     }
     for extra in extra_files {
         artifacts.push(extra.clone())

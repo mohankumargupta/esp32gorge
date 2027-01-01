@@ -238,6 +238,50 @@ pub fn SystemIR.has_id(ir: SystemIR, id: str) -> bool {
     false
 }
 
+fn component_id(comp: Component) -> str {
+    match comp {
+        Component.Gpio(gpio) => gpio.id.clone(),
+        Component.I2cBus(bus) => bus.id.clone(),
+        Component.SpiBus(bus) => bus.id.clone(),
+        Component.UartBus(bus) => bus.id.clone(),
+        Component.BusDevice(device) => device.id.clone(),
+        Component.PwmTimer(timer) => timer.id.clone(),
+        Component.PwmChannel(channel) => channel.id.clone(),
+        Component.AdcChannel(channel) => channel.id.clone(),
+        Component.Ws2812(strip) => strip.id.clone(),
+        Component.Wifi(wifi) => wifi.id.clone(),
+    }
+}
+
+pub fn SystemIR.find_node(ir: SystemIR, id: str) -> Option<NodeId> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        if component_id(ir.components[i].clone()) == id {
+            return Option.Some(NodeId { id: i.to_u32() })
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn SystemIR.bus_device_count(ir: SystemIR, bus_id: str) -> u64 {
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.BusDevice(device) => {
+                if device.bus_id == bus_id {
+                    count = count + 1
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    count
+}
+
 pub fn SystemIR.find_bus(ir: SystemIR, id: str) -> Option<BusComponent> {
     let i: u64 = 0
     while i < ir.components.len() {
@@ -258,13 +302,7 @@ pub fn SystemIR.find_bus(ir: SystemIR, id: str) -> Option<BusComponent> {
                     return Option.Some(bus)
                 }
             }
-            Component.Gpio(_) => {}
-            Component.BusDevice(_) => {}
-            Component.PwmTimer(_) => {}
-            Component.PwmChannel(_) => {}
-            Component.AdcChannel(_) => {}
-            Component.Ws2812(_) => {}
-            Component.Wifi(_) => {}
+            _ => {}
         }
         i = i + 1
     }
@@ -291,13 +329,7 @@ pub fn SystemIR.find_bus_node(ir: SystemIR, id: str) -> Option<NodeId> {
                     return Option.Some(NodeId { id: i.to_u32() })
                 }
             }
-            Component.Gpio(_) => {}
-            Component.BusDevice(_) => {}
-            Component.PwmTimer(_) => {}
-            Component.PwmChannel(_) => {}
-            Component.AdcChannel(_) => {}
-            Component.Ws2812(_) => {}
-            Component.Wifi(_) => {}
+            _ => {}
         }
         i = i + 1
     }
@@ -310,15 +342,7 @@ pub fn SystemIR.has_wifi(ir: SystemIR) -> bool {
         let comp = ir.components[i].clone()
         match comp {
             Component.Wifi(_) => { return true }
-            Component.Gpio(_) => {}
-            Component.I2cBus(_) => {}
-            Component.SpiBus(_) => {}
-            Component.UartBus(_) => {}
-            Component.BusDevice(_) => {}
-            Component.PwmTimer(_) => {}
-            Component.PwmChannel(_) => {}
-            Component.AdcChannel(_) => {}
-            Component.Ws2812(_) => {}
+            _ => {}
         }
         i = i + 1
     }
@@ -335,15 +359,7 @@ pub fn SystemIR.has_adc_unit(ir: SystemIR, unit: AdcUnit) -> bool {
                     return true
                 }
             }
-            Component.Gpio(_) => {}
-            Component.I2cBus(_) => {}
-            Component.SpiBus(_) => {}
-            Component.UartBus(_) => {}
-            Component.BusDevice(_) => {}
-            Component.PwmTimer(_) => {}
-            Component.PwmChannel(_) => {}
-            Component.Ws2812(_) => {}
-            Component.Wifi(_) => {}
+            _ => {}
         }
         i = i + 1
     }
@@ -360,15 +376,7 @@ pub fn SystemIR.find_pwm_timer(ir: SystemIR, id: str) -> Option<PwmTimerComponen
                     return Option.Some(timer)
                 }
             }
-            Component.Gpio(_) => {}
-            Component.I2cBus(_) => {}
-            Component.SpiBus(_) => {}
-            Component.UartBus(_) => {}
-            Component.BusDevice(_) => {}
-            Component.PwmChannel(_) => {}
-            Component.AdcChannel(_) => {}
-            Component.Ws2812(_) => {}
-            Component.Wifi(_) => {}
+            _ => {}
         }
         i = i + 1
     }
@@ -385,15 +393,7 @@ pub fn SystemIR.has_pwm_channel(ir: SystemIR, timer_id: str, channel: u8) -> boo
                     return true
                 }
             }
-            Component.Gpio(_) => {}
-            Component.I2cBus(_) => {}
-            Component.SpiBus(_) => {}
-            Component.UartBus(_) => {}
-            Component.BusDevice(_) => {}
-            Component.PwmTimer(_) => {}
-            Component.AdcChannel(_) => {}
-            Component.Ws2812(_) => {}
-            Component.Wifi(_) => {}
+            _ => {}
         }
         i = i + 1
     }

@@ -4,7 +4,7 @@ namespace esp32gorge.core
 // strips. Each strip claims one output-capable GPIO pin and one RMT transmit
 // channel; the channel number is passed to the backend emitter.
 
-fn resolve_ws2812_element(
+pub fn resolve_ws2812_element(
     el: RawElement,
     subs: SubstitutionMap,
     mut board: ChipBoard,
@@ -49,21 +49,34 @@ fn resolve_ws2812_element(
     ir.add_export(name, node, ExportKind.Ws2812, el.span)
 }
 
-pub fn resolve_ws2812(
-    project: RawESP32Project,
-    subs: SubstitutionMap,
-    mut board: ChipBoard,
-    mut ir: SystemIR,
-) needs { Ledger } {
-    let idx = section_index(project, "devices")
-    let .Some(si) = idx else { return }
-    let section = project.sections[si]
+pub fn link_ws2812_edges(mut ir: SystemIR) {
+    let first: Option<NodeId> = Option.None
     let i: u64 = 0
-    while i < section.elements.len() {
-        let el = section.elements[i]
-        if el.tag == "ws2812" {
-            resolve_ws2812_element(el, subs, mut board, mut ir)
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.Ws2812(strip) => {
+                if strip.channel == 0u8 && first.is_none() {
+                    first = Option.Some(NodeId { id: i.to_u32() })
+                }
+            }
+            _ => {}
         }
         i = i + 1
+    }
+    if first is .Some(root) {
+        let j: u64 = 0
+        while j < ir.components.len() {
+            let comp = ir.components[j].clone()
+            match comp {
+                Component.Ws2812(strip) => {
+                    if strip.channel != 0u8 {
+                        ir.add_edge(NodeId { id: j.to_u32() }, root)
+                    }
+                }
+                _ => {}
+            }
+            j = j + 1
+        }
     }
 }

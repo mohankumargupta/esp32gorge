@@ -31,6 +31,8 @@ pub fn emit_wifi_component(
         version: "0.5.0",
         features: [chip.clone(), "esp-radio", "esp-alloc"],
     })
+    out.pre_console_stmts.push("esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);")
+    out.pre_console_stmts.push("esp_alloc::heap_allocator!(size: 36 * 1024);")
     let local = "__gorge_${wifi.id}"
     out.init_stmts.push("let mut ${local} = esp_radio::wifi::WifiController::new(peripherals.WIFI, esp_radio::wifi::ControllerConfig::default()).unwrap();")
     let auth = if wifi.password.len() == 0 {

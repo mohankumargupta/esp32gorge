@@ -4,32 +4,6 @@ namespace esp32gorge.backend.esphal
 // buses are shared via StaticCell (RefCellDevice for blocking, Mutex +
 // I2cDevice/SpiDevice for async) inside one shared code path.
 
-pub fn bus_device_count(ir: esp32gorge.core.SystemIR, bus_id: str) -> u64 {
-    let count: u64 = 0
-    let i: u64 = 0
-    while i < ir.components.len() {
-        let comp = ir.components[i].clone()
-        match comp {
-            esp32gorge.core.Component.BusDevice(device) => {
-                if device.bus_id == bus_id {
-                    count = count + 1
-                }
-            }
-            esp32gorge.core.Component.Gpio(_) => {}
-            esp32gorge.core.Component.I2cBus(_) => {}
-            esp32gorge.core.Component.SpiBus(_) => {}
-            esp32gorge.core.Component.UartBus(_) => {}
-            esp32gorge.core.Component.PwmTimer(_) => {}
-            esp32gorge.core.Component.PwmChannel(_) => {}
-            esp32gorge.core.Component.AdcChannel(_) => {}
-            esp32gorge.core.Component.Ws2812(_) => {}
-            esp32gorge.core.Component.Wifi(_) => {}
-        }
-        i = i + 1
-    }
-    count
-}
-
 fn option_u8_text(value: Option<u8>) -> str {
     if value is .Some(number) {
         return "${number}"

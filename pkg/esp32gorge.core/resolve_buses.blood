@@ -146,7 +146,7 @@ fn empty_bus(id: str, bus: BusRef, span: SpanId) -> BusComponent {
     }
 }
 
-fn resolve_i2c(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut ir: SystemIR) needs { Ledger } {
+pub fn resolve_i2c(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut ir: SystemIR) needs { Ledger } {
     let sda = claim_pin_attr(mut board, el, "sda", PinCap.InputOutput, subs)
     let scl = claim_pin_attr(mut board, el, "scl", PinCap.InputOutput, subs)
     let frequency = resolve_frequency(el, "frequency", subs)
@@ -168,7 +168,7 @@ fn resolve_i2c(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut 
     ir.add_export(name, node, ExportKind.I2cBus, el.span)
 }
 
-fn resolve_spi(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut ir: SystemIR) needs { Ledger } {
+pub fn resolve_spi(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut ir: SystemIR) needs { Ledger } {
     let sck = claim_pin_attr(mut board, el, "sclk", PinCap.InputOutput, subs)
     let mosi = claim_pin_attr(mut board, el, "mosi", PinCap.InputOutput, subs)
     let miso = claim_optional_pin_attr(mut board, el, "miso", PinCap.InputOutput, subs)
@@ -195,7 +195,7 @@ fn resolve_spi(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut 
     ir.add_export(name, node, ExportKind.SpiBus, el.span)
 }
 
-fn resolve_uart(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut ir: SystemIR) needs { Ledger } {
+pub fn resolve_uart(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut ir: SystemIR) needs { Ledger } {
     let tx = claim_pin_attr(mut board, el, "tx", PinCap.Output, subs)
     let rx = claim_pin_attr(mut board, el, "rx", PinCap.Input, subs)
     let baud = resolve_baud_rate(el, subs)
@@ -215,41 +215,4 @@ fn resolve_uart(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut
     bus.baud_rate = Option.Some(baud_rate)
     let node = ir.push_component(Component.UartBus(bus))
     ir.add_export(name, node, ExportKind.UartBus, el.span)
-}
-
-pub fn resolve_buses(
-    project: RawESP32Project,
-    subs: SubstitutionMap,
-    mut board: ChipBoard,
-    mut ir: SystemIR,
-) needs { Ledger } {
-    let idx = section_index(project, "peripherals")
-    let .Some(si) = idx else { return }
-    let section = project.sections[si]
-    let i: u64 = 0
-    while i < section.elements.len() {
-        let el = section.elements[i]
-        if el.tag == "i2c" {
-            resolve_i2c(el, subs, mut board, mut ir)
-        } else if el.tag == "spi" {
-            resolve_spi(el, subs, mut board, mut ir)
-        } else if el.tag == "uart" {
-            resolve_uart(el, subs, mut board, mut ir)
-        } else if el.tag == "gpio" {
-            Ledger.emit_error(
-                el.span,
-                ResolveErrorKind.UnknownTag,
-                "<gpio> is not a peripheral; declare it in # devices",
-            )
-        } else if el.tag == "ledc" || el.tag == "wifi" {
-            // Resolved by resolve_pwm and resolve_wifi.
-        } else {
-            Ledger.emit_error(
-                el.span,
-                ResolveErrorKind.UnknownTag,
-                "unknown peripheral tag <${el.tag}>",
-            )
-        }
-        i = i + 1
-    }
 }
