@@ -1,0 +1,109 @@
+namespace esp32gorge.core
+
+// Resolves `<ntp id="..." server="pool.ntp.org" port="123" timeout_ms="5000" />`.
+// NTP runs over Wi-Fi, so it requires a valid `<wifi>` in # peripherals; the
+// resolver reports NtpRequiresWifi rather than inventing a radio.
+
+pub fn resolve_ntp_element(
+    el: RawElement,
+    subs: SubstitutionMap,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let id = claim_element_id(el, subs, ir)
+    let .Some(name) = id else { return }
+
+    let server_value = "pool.ntp.org"
+    let server_ok = true
+    let server_attr = optional_attr(el, "server", subs)
+    if server_attr is .Some(text) {
+        if text.len() == 0 {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidValue,
+                "server must not be empty",
+            )
+            server_ok = false
+        } else {
+            server_value = text.clone()
+        }
+    }
+
+    let port_value: u16 = 123
+    let port_ok = true
+    let port_attr = optional_attr(el, "port", subs)
+    if port_attr is .Some(text) {
+        let parsed = parse_u32_digits(text)
+        if parsed is .Some(number) {
+            if number >= 1u32 && number <= 65535u32 {
+                port_value = number.to_u16()
+            } else {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "port '${text}' must be from 1 to 65535",
+                )
+                port_ok = false
+            }
+        } else {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidValue,
+                "port '${text}' must be a decimal number from 1 to 65535",
+            )
+            port_ok = false
+        }
+    }
+
+    let timeout_value: u32 = 5000
+    let timeout_ok = true
+    let timeout_attr = optional_attr(el, "timeout_ms", subs)
+    if timeout_attr is .Some(text) {
+        let parsed = parse_u32_digits(text)
+        if parsed is .Some(number) {
+            if number == 0u32 {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "timeout_ms must be greater than 0",
+                )
+                timeout_ok = false
+            } else {
+                timeout_value = number
+            }
+        } else {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidValue,
+                "timeout_ms '${text}' must be a positive decimal number",
+            )
+            timeout_ok = false
+        }
+    }
+
+    let wifi_id = ir.first_wifi_id()
+    let .Some(radio_id) = wifi_id else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.NtpRequiresWifi,
+            "<ntp> requires a <wifi> in # peripherals",
+        )
+        return
+    }
+    if !server_ok || !port_ok || !timeout_ok {
+        return
+    }
+    let radio_node = ir.find_node(radio_id)
+    let .Some(wifi_node) = radio_node else { return }
+
+    let component = NtpComponent {
+        id: name.clone(),
+        server: server_value.clone(),
+        port: port_value,
+        timeout_ms: timeout_value,
+        wifi_id: radio_id.clone(),
+        span: el.span,
+    }
+    let node = ir.push_component(Component.Ntp(component))
+    ir.add_edge(node, wifi_node)
+    ir.add_export(name, node, ExportKind.Ntp, el.span)
+}

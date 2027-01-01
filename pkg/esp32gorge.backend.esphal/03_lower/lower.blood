@@ -116,6 +116,14 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
             }
+            esp32gorge.core.Component.Ntp(ntp) => {
+                let id = ntp.id.clone()
+                let emission = emit_ntp_component(ntp)
+                record_emission(mut emissions, mut emission, id)
+                let node = dag.add_node(InitStage.DeviceOrChannel, id)
+                dag.add_edge(anchor, node)
+                comp_nodes.push(node)
+            }
         }
         i = i + 1
     }

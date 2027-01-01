@@ -131,9 +131,10 @@ For the primary `esp-hal` Rust backend:
 - Line-oriented ESPF parser (`RawESP32Project`, `E0101`–`E0105`) with multi-error diagnostics and source excerpts.
 - Pure `esp32gorge.core` (`caps: []`) vs. host-IO `esp32gorge.cli` split.
 - Central tag router and linear-token `ChipBoard` covering GPIO (`led`, `button`, raw `gpio`), I2C/SPI/UART buses, PWM/LEDC timers/channels, ADC channels, WS2812 strips, Wi-Fi, and crate-backed or raw bus devices (`tmp102`, `sht31`, `ads1115`, `bq27220`, `tmp123`, `mhz19b`).
+- `# services` layer with `<ntp>` (an SNTP client over the Wi-Fi `embassy-net` stack) and explicit prerequisite validation.
 - Direct Blood lowering to complete blocking/async Rust crates with topological init ordering, shared-bus wrappers, snapshot tests, and `espemu` E2E coverage.
 
 ### Open Design Frontier
 - **More Chips & Drivers:** Add entries to `data/*.toml` and exhaustive emitter arms; new peripheral families follow the single-variant + family-file pattern.
-- **Services Layer:** Higher-level software (`# services`) built on top of devices and radios.
+- **More Services:** Higher-level software built on top of devices and radios (for example HTTP, MQTT, or telemetry clients atop the existing Wi-Fi stack).
 - **Secondary Backends:** A host-side simulator backend consuming the same `SystemIR` so application logic can be exercised without flashing hardware.

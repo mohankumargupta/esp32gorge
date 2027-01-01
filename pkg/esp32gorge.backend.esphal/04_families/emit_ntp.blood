@@ -1,0 +1,377 @@
+namespace esp32gorge.backend.esphal
+
+// NTP client emitter. `<ntp>` rides on the embassy-net stack of the project's
+// `<wifi>` component; the emitted module wraps sntpc with an embassy-net UDP
+// socket and anchors server time to the monotonic clock.
+
+fn emit_ntp_module() -> str {
+    r##"use core::cell::RefCell;
+use core::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+
+use critical_section::Mutex;
+use embassy_net::Stack;
+use embassy_net::dns::DnsQueryType;
+use embassy_net::udp::{PacketMetadata, UdpSocket};
+use embassy_time::{Duration, Instant, with_timeout};
+use sntpc::{NtpContext, NtpTimestampGenerator, NtpUdpSocket, get_time};
+
+const RX_BUFFER: usize = 256;
+const TX_BUFFER: usize = 256;
+
+// Firmware targets NTP era 0 (1900-2036). Before the first sync the board has
+// no wall-clock epoch, so sntpc resolves the server era nearest this pivot;
+// a successful query replaces the pivot with the monotonic clock anchor.
+const PIVOT_UNIX_SECONDS: u64 = 0;
+
+/// A point in wall time, as Unix seconds plus a sub-second fraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnixTime {
+    pub seconds: u64,
+    pub micros: u32,
+}
+
+impl UnixTime {
+    pub const UNIX_EPOCH: Self = Self { seconds: 0, micros: 0 };
+
+    pub const fn new(seconds: u64, micros: u32) -> Self {
+        Self { seconds, micros }
+    }
+
+    pub fn as_micros(&self) -> Option<u64> {
+        self.seconds
+            .checked_mul(1_000_000)?
+            .checked_add(self.micros as u64)
+    }
+
+    pub fn from_micros(total: u64) -> Self {
+        Self {
+            seconds: total / 1_000_000,
+            micros: (total % 1_000_000) as u32,
+        }
+    }
+}
+
+/// Why a wall-clock read failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClockError {
+    /// No successful `sync` since boot.
+    NotSynced,
+    /// The anchor and the monotonic reading do not fit in `u64` microseconds.
+    Overflow,
+}
+
+impl core::fmt::Display for ClockError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            ClockError::NotSynced => f.write_str("the clock has not been synchronised"),
+            ClockError::Overflow => f.write_str("the clock reading overflowed"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Anchor {
+    time: UnixTime,
+    at_micros: u64,
+}
+
+impl Anchor {
+    const fn new(time: UnixTime, at_micros: u64) -> Self {
+        Self { time, at_micros }
+    }
+
+    fn advance(&self, now_micros: u64) -> Result<UnixTime, ClockError> {
+        let elapsed = now_micros
+            .checked_sub(self.at_micros)
+            .ok_or(ClockError::Overflow)?;
+        let total = self
+            .time
+            .as_micros()
+            .and_then(|anchor| anchor.checked_add(elapsed))
+            .ok_or(ClockError::Overflow)?;
+        Ok(UnixTime::from_micros(total))
+    }
+}
+
+fn monotonic_micros() -> u64 {
+    Instant::now().as_micros()
+}
+
+/// The clock a successful SNTP query writes.
+pub struct Clock {
+    anchor: Mutex<RefCell<Option<Anchor>>>,
+}
+
+impl Clock {
+    pub fn new() -> Self {
+        Self {
+            anchor: Mutex::new(RefCell::new(None)),
+        }
+    }
+
+    pub fn set(&self, time: UnixTime) {
+        self.set_at(time, monotonic_micros());
+    }
+
+    pub fn set_at(&self, time: UnixTime, now_micros: u64) {
+        critical_section::with(|cs| {
+            *self.anchor.borrow(cs).borrow_mut() = Some(Anchor::new(time, now_micros));
+        });
+    }
+
+    pub fn now(&self) -> Result<UnixTime, ClockError> {
+        self.now_at(monotonic_micros())
+    }
+
+    pub fn now_at(&self, now_micros: u64) -> Result<UnixTime, ClockError> {
+        critical_section::with(|cs| match self.anchor.borrow(cs).borrow().as_ref() {
+            Some(anchor) => anchor.advance(now_micros),
+            None => Err(ClockError::NotSynced),
+        })
+    }
+
+    pub fn is_synced(&self) -> bool {
+        critical_section::with(|cs| self.anchor.borrow(cs).borrow().is_some())
+    }
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What `<ntp>` declared on the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NtpConfig {
+    pub server: &'static str,
+    pub port: u16,
+    pub timeout_ms: u64,
+}
+
+impl Default for NtpConfig {
+    fn default() -> Self {
+        Self {
+            server: "pool.ntp.org",
+            port: 123,
+            timeout_ms: 5000,
+        }
+    }
+}
+
+/// Why a time query failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NtpError {
+    /// The server host name did not resolve to an IPv4 address.
+    Dns,
+    /// The UDP socket could not be bound, sent, or received from.
+    Socket,
+    /// The query did not finish within the configured timeout.
+    Timeout,
+    /// The server answered with something the SNTP parser rejects.
+    Protocol,
+}
+
+/// The server time a successful query reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NtpTimestamp {
+    pub unix_seconds: u64,
+    pub microseconds: u32,
+    pub roundtrip_delay_us: u32,
+    pub offset_us: i64,
+}
+
+/// A handle to the board's SNTP client and the wall clock it writes.
+pub struct NtpClient {
+    stack: Stack<'static>,
+    config: NtpConfig,
+    clock: Clock,
+}
+
+impl NtpClient {
+    pub fn new(stack: Stack<'static>, config: NtpConfig) -> Self {
+        Self {
+            stack,
+            config,
+            clock: Clock::new(),
+        }
+    }
+
+    /// Query the server, and on success make that time readable from `now`.
+    pub async fn sync(&self) -> Result<NtpTimestamp, NtpError> {
+        let time = self.get_time().await?;
+        self.clock
+            .set(UnixTime::new(time.unix_seconds, time.microseconds));
+        Ok(time)
+    }
+
+    /// The last synced time plus monotonic elapsed time, with no network I/O.
+    pub fn now(&self) -> Result<UnixTime, ClockError> {
+        self.clock.now()
+    }
+
+    /// The clock this client writes, for a task that only reads the time.
+    pub fn clock(&self) -> &Clock {
+        &self.clock
+    }
+
+    pub async fn get_time(&self) -> Result<NtpTimestamp, NtpError> {
+        self.get_time_from(self.config.server, self.config.port).await
+    }
+
+    pub async fn get_time_from(&self, server: &str, port: u16) -> Result<NtpTimestamp, NtpError> {
+        let timeout = Duration::from_millis(self.config.timeout_ms);
+        match with_timeout(timeout, self.query_host(server, port)).await {
+            Ok(result) => result,
+            Err(_) => Err(NtpError::Timeout),
+        }
+    }
+
+    async fn query_host(&self, server: &str, port: u16) -> Result<NtpTimestamp, NtpError> {
+        let addr = SocketAddr::V4(
+            resolve_ipv4(self.stack, server, port)
+                .await
+                .map_err(|_| NtpError::Dns)?,
+        );
+        self.query(addr).await
+    }
+
+    async fn query(&self, server: SocketAddr) -> Result<NtpTimestamp, NtpError> {
+        let mut rx_meta = [PacketMetadata::EMPTY; 2];
+        let mut rx_buf = [0u8; RX_BUFFER];
+        let mut tx_meta = [PacketMetadata::EMPTY; 2];
+        let mut tx_buf = [0u8; TX_BUFFER];
+
+        let mut socket = UdpSocket::new(
+            self.stack,
+            &mut rx_meta,
+            &mut rx_buf,
+            &mut tx_meta,
+            &mut tx_buf,
+        );
+        socket.bind(0).map_err(|_| NtpError::Socket)?;
+
+        let socket = EmbassyNtpSocket { socket };
+        let pivot = match self.clock.now() {
+            Ok(time) => time.seconds,
+            Err(_) => PIVOT_UNIX_SECONDS,
+        };
+        let context = NtpContext::new(EmbassyTimestampGen::new(pivot));
+        let result = get_time(server, &socket, context)
+            .await
+            .map_err(map_error)?;
+
+        Ok(NtpTimestamp {
+            unix_seconds: result.sec(),
+            microseconds: sntpc::fraction_to_microseconds(result.sec_fraction()),
+            roundtrip_delay_us: u32::try_from(result.roundtrip()).unwrap_or(u32::MAX),
+            offset_us: result.offset(),
+        })
+    }
+}
+
+fn map_error(error: sntpc::Error) -> NtpError {
+    match error {
+        sntpc::Error::AddressResolve => NtpError::Dns,
+        sntpc::Error::Network => NtpError::Socket,
+        _ => NtpError::Protocol,
+    }
+}
+
+async fn resolve_ipv4(
+    stack: Stack<'_>,
+    host: &str,
+    port: u16,
+) -> Result<SocketAddrV4, ()> {
+    if let Ok(ip) = host.parse::<Ipv4Addr>() {
+        return Ok(SocketAddrV4::new(ip, port));
+    }
+    match stack.dns_query(host, DnsQueryType::A).await {
+        Ok(addresses) => match addresses.first() {
+            Some(embassy_net::IpAddress::Ipv4(v4)) => Ok(SocketAddrV4::new(*v4, port)),
+            _ => Err(()),
+        },
+        Err(_) => Err(()),
+    }
+}
+
+struct EmbassyNtpSocket<'a> {
+    socket: UdpSocket<'a>,
+}
+
+impl NtpUdpSocket for EmbassyNtpSocket<'_> {
+    async fn send_to(&self, buf: &[u8], addr: SocketAddr) -> sntpc::Result<usize> {
+        let SocketAddr::V4(v4) = addr else {
+            return Err(sntpc::Error::Network);
+        };
+        let endpoint =
+            embassy_net::IpEndpoint::new(embassy_net::IpAddress::Ipv4(*v4.ip()), v4.port());
+
+        self.socket
+            .send_to(buf, endpoint)
+            .await
+            .map(|()| buf.len())
+            .map_err(|_| sntpc::Error::Network)
+    }
+
+    async fn recv_from(&self, buf: &mut [u8]) -> sntpc::Result<(usize, SocketAddr)> {
+        let (len, meta) = self
+            .socket
+            .recv_from(buf)
+            .await
+            .map_err(|_| sntpc::Error::Network)?;
+
+        let embassy_net::IpAddress::Ipv4(v4) = meta.endpoint.addr;
+        Ok((
+            len,
+            SocketAddr::V4(SocketAddrV4::new(v4, meta.endpoint.port)),
+        ))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct EmbassyTimestampGen {
+    start: Instant,
+    epoch: u64,
+}
+
+impl EmbassyTimestampGen {
+    fn new(epoch: u64) -> Self {
+        Self {
+            start: Instant::now(),
+            epoch,
+        }
+    }
+}
+
+impl NtpTimestampGenerator for EmbassyTimestampGen {
+    fn init(&mut self) {}
+
+    fn timestamp_sec(&self) -> u64 {
+        self.epoch + Instant::now().duration_since(self.start).as_secs()
+    }
+
+    fn timestamp_subsec_micros(&self) -> u32 {
+        (Instant::now().duration_since(self.start).as_micros() % 1_000_000) as u32
+    }
+}
+"##
+}
+
+pub fn emit_ntp_component(ntp: esp32gorge.core.NtpComponent) -> ComponentEmission {
+    let out = ComponentEmission.empty()
+    out.context_field = Option.Some(ContextField.new(ntp.id, "crate::ntp_${ntp.id}::NtpClient"))
+    out.deps.push(CargoDep {
+        name: "embassy-net",
+        version: "0.9.1",
+        features: ["dns", "udp"],
+    })
+    out.deps.push(CargoDep {
+        name: "sntpc",
+        version: "0.11.0",
+        features: [],
+    })
+    out.init_stmts.push("let __gorge_${ntp.id} = crate::ntp_${ntp.id}::NtpClient::new(__gorge_${ntp.wifi_id}.stack(), crate::ntp_${ntp.id}::NtpConfig { server: ${rust_string_literal(ntp.server)}, port: ${ntp.port}, timeout_ms: ${ntp.timeout_ms} });")
+    out.extra_files.push(esp32gorge.core.Artifact.new("src/ntp_${ntp.id}.rs", emit_ntp_module()))
+    out
+}

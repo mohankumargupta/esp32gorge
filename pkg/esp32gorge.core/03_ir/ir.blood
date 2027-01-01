@@ -142,6 +142,16 @@ pub struct WifiComponent {
 }
 
 @derive(std.Eq, std.Show)
+pub struct NtpComponent {
+    pub id: str,
+    pub server: str,
+    pub port: u16,
+    pub timeout_ms: u32,
+    pub wifi_id: str,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
 pub enum Component {
     Gpio(GpioComponent),
     I2cBus(BusComponent),
@@ -153,6 +163,7 @@ pub enum Component {
     AdcChannel(AdcChannelComponent),
     Ws2812(Ws2812Component),
     Wifi(WifiComponent),
+    Ntp(NtpComponent),
 }
 
 @derive(Copy, std.Eq, std.Show)
@@ -173,6 +184,7 @@ pub enum ExportKind {
     AdcChannel,
     Ws2812,
     Wifi,
+    Ntp,
 }
 
 @derive(std.Eq, std.Show)
@@ -242,6 +254,7 @@ fn component_id(comp: Component) -> str {
         Component.AdcChannel(channel) => channel.id.clone(),
         Component.Ws2812(strip) => strip.id.clone(),
         Component.Wifi(wifi) => wifi.id.clone(),
+        Component.Ntp(ntp) => ntp.id.clone(),
     }
 }
 
@@ -294,6 +307,19 @@ pub fn SystemIR.find_bus(ir: SystemIR, id: str) -> Option<BusComponent> {
                     return Option.Some(bus)
                 }
             }
+            _ => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn SystemIR.first_wifi_id(ir: SystemIR) -> Option<str> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.Wifi(wifi) => { return Option.Some(wifi.id.clone()) }
             _ => {}
         }
         i = i + 1

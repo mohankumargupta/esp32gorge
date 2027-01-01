@@ -42,6 +42,7 @@ pub enum ResolveErrorKind {
     WifiRequiresAsync,
     WifiRequiresAlloc,
     Adc2WifiConflict,
+    NtpRequiresWifi,
 }
 
 @derive(std.Eq, std.Show)

@@ -59,6 +59,7 @@ pub fn remediation(kind: ResolveErrorKind) -> str {
         ResolveErrorKind.WifiRequiresAsync => "set <project runtime=\"async\"> and <memory alloc=\"true\" /> for Wi-Fi",
         ResolveErrorKind.WifiRequiresAlloc => "add <memory alloc=\"true\" /> for Wi-Fi, or remove <wifi>",
         ResolveErrorKind.Adc2WifiConflict => "use an ADC1 pin or remove <wifi>; ADC2 is reserved by Wi-Fi",
+        ResolveErrorKind.NtpRequiresWifi => "declare a valid <wifi> in # peripherals with runtime=\"async\" and <memory alloc=\"true\" />",
     }
 }
 

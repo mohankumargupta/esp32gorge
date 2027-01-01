@@ -1,0 +1,22 @@
+====================
+NTP CLIENT EXAMPLE
+
+Connects to Wi-Fi, then synchronises the clock over SNTP.
+====================
+
+# esp32gorge
+  <project name="ntp_client"
+           chip="esp32c3"
+           runtime="async" />
+  <console output="uart" />
+  <memory alloc="true" />
+
+# peripherals
+  <wifi id="radio"
+        net.ssid="env:WIFI_SSID"
+        net.pass="env:WIFI_PASS" />
+
+# devices
+
+# services
+  <ntp id="clock" />

@@ -93,7 +93,7 @@ A section header is a line containing `#`, optional horizontal whitespace
 | `# esp32gorge` | Project identity, execution model, console/diagnostic policies, and memory/HAL guarantees. |
 | `# peripherals` | On-chip hardware blocks and radios: `<i2c>`, `<spi>`, `<uart>`, `<ledc>`, and `<wifi>`. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
 | `# devices` | GPIO devices (`<led>`, `<button>`, raw `<gpio>`), PWM (`<pwm>`), ADC (`<adc>`), addressable LEDs (`<ws2812>`), and bus devices from `data/drivers.toml`. |
-| `# services` | Reserved for higher-level software built atop devices/radios; elements are currently rejected with `UnknownTag`. |
+| `# services` | Higher-level software built atop devices/radios: `<ntp>` (an SNTP client over the Wi-Fi stack). |
 
 ### Elements
 
@@ -358,7 +358,9 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
 - Wi-Fi requires explicit prerequisites: `runtime="async"` and
   `<memory alloc="true" />`. Missing prerequisites produce actionable
   diagnostics rather than silently changing policy.
-- The device is exposed on `Context` as `ctx.<id>()`.
+- The device is exposed on `Context` as `ctx.<id>()` as a `WifiStation`. The
+  generated station owns an `embassy-net` DHCP stack; `wait_connected().await`
+  waits for link and an address, and `stack()` exposes the stack to services.
 
 ### 2.9 Bus Drivers (`# devices`)
 
@@ -414,7 +416,34 @@ devices use a chip-select pin with `cs`:
 - `direction` *(required)* — `"input"` or `"output"`.
 - Exposes a raw linearly-owned pin on `Context` as a hardware escape hatch.
 
-### 2.11 Cross-Cutting Rules
+### 2.11 Services (`# services`)
+
+#### `<ntp>`
+- `<ntp id="clock" server="pool.ntp.org" port="123" timeout_ms="5000" />` —
+  `id` is required. `server` is any non-empty host name or IPv4 address
+  (default `"pool.ntp.org"`); `port` is `1`–`65535` (default `123`); and
+  `timeout_ms` is a positive number of milliseconds covering DNS plus the UDP
+  exchange (default `5000`).
+- NTP is a service over Wi-Fi: it requires a valid `<wifi>` in `# peripherals`
+  (and therefore its `runtime="async"` and `<memory alloc="true" />`
+  prerequisites). Declaring `<ntp>` without a valid radio fails Stage 2 with
+  `NtpRequiresWifi`; the resolver never invents a Wi-Fi configuration.
+- Init ordering follows the dependency edge: the Wi-Fi station is constructed
+  before the NTP client receives its `stack()`.
+- The service is exposed on `Context` as `ctx.<id>()` (`NtpClient`):
+  - `sync().await` queries the configured server and, on success, anchors the
+    reported Unix time to the monotonic clock;
+  - `now()` reads the last synced time plus elapsed monotonic time with no I/O;
+  - `get_time().await` and `get_time_from(server, port).await` query without
+    updating the clock;
+  - `clock()` returns the underlying `Clock` handle.
+- Errors are typed (`NtpError::{Dns, Socket, Timeout, Protocol}` and
+  `ClockError::{NotSynced, Overflow}`); a failed or timed-out query leaves the
+  previous clock anchor untouched.
+- The generated module adds `embassy-net` (`dns`, `udp`) and `sntpc` to the
+  project's `Cargo.toml`.
+
+### 2.12 Cross-Cutting Rules
 
 #### Explicit Over Implicit (Require, Don't Silently Infer)
 - System policies in `# esp32gorge` are declared explicitly in domain terms:
@@ -498,3 +527,4 @@ a severity, and a `ResolveErrorKind` remediation hint:
 | `WifiRequiresAsync` | `<wifi>` was declared with a blocking runtime. |
 | `WifiRequiresAlloc` | `<wifi>` was declared without `<memory alloc="true" />`. |
 | `Adc2WifiConflict` | An ADC2 channel was declared together with `<wifi>`. |
+| `NtpRequiresWifi` | `<ntp>` was declared without a valid `<wifi>` in `# peripherals`. |

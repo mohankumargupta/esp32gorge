@@ -470,7 +470,7 @@ test "rejects unknown tags in peripherals and services" {
 <spi_slave id="s" />
 # devices
 # services
-<wifi_station id="net" />
+<mqtt id="broker" />
 "#
     let outcome = resolve_source(src, SubstitutionMap.new())?
     let diags = outcome.1
@@ -609,6 +609,94 @@ test "resolves wifi with env substitutions when async and alloc are explicit" {
         }
         _ => { assert false }
     }
+}
+
+test "resolves ntp with defaults and a wifi dependency edge" {
+    let src = r#"# esp32gorge
+<project name="ntp" chip="esp32c3" runtime="async" />
+<memory alloc="true" />
+# peripherals
+<wifi id="radio" net.ssid="home" net.pass="secret" />
+# devices
+# services
+<ntp id="clock" />
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 2
+    assert ir.exports.len() == 2
+    assert ir.exports[1].kind == ExportKind.Ntp
+    assert ir.edges.len() == 1
+    assert ir.edges[0].from == NodeId { id: 1u32 }
+    assert ir.edges[0].to == NodeId { id: 0u32 }
+    let comp = ir.components[1].clone()
+    match comp {
+        Component.Ntp(ntp) => {
+            assert ntp.id == "clock"
+            assert ntp.server == "pool.ntp.org"
+            assert ntp.port == 123u16
+            assert ntp.timeout_ms == 5000u32
+            assert ntp.wifi_id == "radio"
+        }
+        _ => { assert false }
+    }
+}
+
+test "resolves ntp custom server, port, and timeout" {
+    let src = r#"# esp32gorge
+<project name="ntp_custom" chip="esp32c3" runtime="async" />
+<memory alloc="true" />
+# peripherals
+<wifi id="radio" net.ssid="home" net.pass="secret" />
+# devices
+# services
+<ntp id="clock" server="time.example.test" port="1234" timeout_ms="2500" />
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    let comp = ir.components[1].clone()
+    match comp {
+        Component.Ntp(ntp) => {
+            assert ntp.server == "time.example.test"
+            assert ntp.port == 1234u16
+            assert ntp.timeout_ms == 2500u32
+        }
+        _ => { assert false }
+    }
+}
+
+test "ntp requires wifi and validates its attributes" {
+    let no_wifi = r#"# esp32gorge
+<project name="ntp_none" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+# services
+<ntp id="clock" />
+"#
+    let outcome = resolve_source(no_wifi, SubstitutionMap.new())?
+    assert diag_has(outcome.1, ResolveErrorKind.NtpRequiresWifi)
+    assert outcome.0.components.len() == 0
+
+    let bad_values = r#"# esp32gorge
+<project name="ntp_bad" chip="esp32c3" runtime="async" />
+<memory alloc="true" />
+# peripherals
+<wifi id="radio" net.ssid="home" net.pass="secret" />
+# devices
+# services
+<ntp id="empty_server" server="" />
+<ntp id="zero_port" port="0" />
+<ntp id="big_port" port="70000" />
+<ntp id="zero_timeout" timeout_ms="0" />
+<ntp id="nan_timeout" timeout_ms="soon" />
+"#
+    let outcome = resolve_source(bad_values, SubstitutionMap.new())?
+    assert diag_has(outcome.1, ResolveErrorKind.InvalidValue)
+    assert outcome.0.components.len() == 1
 }
 
 test "resolves ws2812 strip with channel and pin claim" {

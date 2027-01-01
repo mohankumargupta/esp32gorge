@@ -24,26 +24,9 @@ fn validate_attributes(project: RawESP32Project) needs { Ledger } {
     }
 }
 
-fn report_services(project: RawESP32Project) needs { Ledger } {
-    let idx = section_index(project, "services")
-    let .Some(si) = idx else { return }
-    let section = project.sections[si]
-    let i: u64 = 0
-    while i < section.elements.len() {
-        let el = section.elements[i]
-        Ledger.emit_error(
-            el.span,
-            ResolveErrorKind.UnknownTag,
-            "services are not supported yet: <${el.tag}>",
-        )
-        i = i + 1
-    }
-}
-
 pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR needs { Ledger } {
     let policy = resolve_policy(project, subs)
     validate_attributes(project)
-    report_services(project)
 
     let chip = policy.chip.clone()
     let ir = SystemIR.empty(move policy)
@@ -118,6 +101,25 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
                 resolve_ws2812_element(el, subs, mut board, mut ir)
             } else {
                 resolve_device_element(el, subs, mut board, mut ir)
+            }
+            i = i + 1
+        }
+    }
+
+    let services_idx = section_index(project, "services")
+    if services_idx is .Some(si) {
+        let section = project.sections[si]
+        let i: u64 = 0
+        while i < section.elements.len() {
+            let el = section.elements[i]
+            if el.tag == "ntp" {
+                resolve_ntp_element(el, subs, mut ir)
+            } else {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.UnknownTag,
+                    "unknown service tag <${el.tag}>",
+                )
             }
             i = i + 1
         }

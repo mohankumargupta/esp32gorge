@@ -761,19 +761,58 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     assert adc.contains(".read_oneshot(&mut self.pin).await")
 }
 
-test "wifi snapshot emits heap, radio bring-up, and Cargo deps" {
+const NTP_CLIENT_SRC: str = r#"# esp32gorge
+<project name="ntp_client" chip="esp32c3" runtime="async" />
+<console output="uart" />
+<memory alloc="true" />
+# peripherals
+<wifi id="radio" net.ssid="esp32gorge" net.pass="password123" />
+# devices
+# services
+<ntp id="clock" />
+"#
+
+test "wifi snapshot emits heap, station module, and Cargo deps" {
     let artifacts = lower(resolve_src(WIFI_STATION_SRC)?)?
     let platform = generated(artifacts, "src/platform.rs")
     assert platform.contains("esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);")
-    assert platform.contains("let mut __gorge_radio = esp_radio::wifi::WifiController::new(peripherals.WIFI, esp_radio::wifi::ControllerConfig::default()).unwrap();")
-    assert platform.contains("esp_radio::wifi::sta::StationConfig::default().with_ssid(\"esp32gorge\".try_into().unwrap()).with_authentication(esp_radio::wifi::AuthenticationMethodConfig::Wpa2Personal(\"password123\".try_into().unwrap()))")
-    assert platform.contains("__gorge_radio.set_config(&__gorge_radio_station).unwrap();")
-    assert platform.contains("let _ = __gorge_radio.connect_async().await;")
-    assert generated(artifacts, "src/context.rs").contains("radio: esp_radio::wifi::WifiController<'static>")
+    assert platform.contains("let __gorge_radio = crate::wifi_radio::WifiStation::new(crate::wifi_radio::WifiConfig { ssid: \"esp32gorge\", password: \"password123\" });")
+    assert platform.contains("let _ = __gorge_radio.start(peripherals.WIFI, &spawner);")
+    assert generated(artifacts, "src/context.rs").contains("radio: crate::wifi_radio::WifiStation")
+    assert generated(artifacts, "src/lib.rs").contains("pub mod wifi_radio;")
+    let wifi = generated(artifacts, "src/wifi_radio.rs")
+    assert wifi.contains("pub struct WifiStation")
+    assert wifi.contains("pub fn stack(&self) -> Stack<'static>")
+    assert wifi.contains("spawner.spawn(connection);")
+    assert wifi.contains("spawner.spawn(net);")
     let cargo = generated(artifacts, "Cargo.toml")
     assert cargo.contains("esp-alloc = { version = \"0.12.0\", features = [\"esp32c3\"] }")
     assert cargo.contains("esp-radio = { version = \"1.0.0-rc.0\", features = [\"esp32c3\", \"wifi\", \"esp-alloc\", \"unstable\"] }")
     assert cargo.contains("esp-rtos = { version = \"0.5.0\", features = [\"embassy\", \"esp32c3\", \"log-04\", \"esp-radio\", \"esp-alloc\"] }")
+    assert cargo.contains("embassy-net = { version = \"0.9.1\", features = [\"dhcpv4\", \"medium-ethernet\"] }")
+}
+
+test "ntp snapshot emits client module, dependency order, and Cargo deps" {
+    let artifacts = lower(resolve_src(NTP_CLIENT_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    let wifi_pos = platform.find("crate::wifi_radio::WifiStation::new")?
+    let ntp_pos = platform.find("crate::ntp_clock::NtpClient::new")?
+    assert wifi_pos < ntp_pos
+    assert platform.contains("let __gorge_clock = crate::ntp_clock::NtpClient::new(__gorge_radio.stack(), crate::ntp_clock::NtpConfig { server: \"pool.ntp.org\", port: 123, timeout_ms: 5000 });")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("radio: crate::wifi_radio::WifiStation")
+    assert ctx.contains("clock: crate::ntp_clock::NtpClient")
+    let lib = generated(artifacts, "src/lib.rs")
+    assert lib.contains("pub mod wifi_radio;")
+    assert lib.contains("pub mod ntp_clock;")
+    let ntp = generated(artifacts, "src/ntp_clock.rs")
+    assert ntp.contains("pub struct NtpClient")
+    assert ntp.contains("pub async fn sync(&self) -> Result<NtpTimestamp, NtpError>")
+    assert ntp.contains("pub fn now(&self) -> Result<UnixTime, ClockError>")
+    assert ntp.contains("embassy_net::udp")
+    let cargo = generated(artifacts, "Cargo.toml")
+    assert cargo.contains("embassy-net = { version = \"0.9.1\", features = [\"dhcpv4\", \"medium-ethernet\", \"dns\", \"udp\"] }")
+    assert cargo.contains("sntpc = \"0.11.0\"")
 }
 
 const WS2812_SRC: str = r#"# esp32gorge

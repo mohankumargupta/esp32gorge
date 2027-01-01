@@ -1,12 +1,169 @@
 namespace esp32gorge.backend.esphal
 
 // Wi-Fi station emitter. Prerequisites (async runtime and heap allocator) are
-// checked in core; this emitter brings up the radio, sets the station config,
-// and starts connecting.
+// checked in core; the emitted module owns one StaticCell-backed embassy-net
+// stack per radio and starts the association + network tasks from platform init.
 
 fn rust_string_literal(value: str) -> str {
     let escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
     "\"${escaped}\""
+}
+
+fn emit_wifi_module() -> str {
+    r##"use core::cell::RefCell;
+
+use critical_section::Mutex;
+use embassy_executor::Spawner;
+use embassy_net::{Runner, Stack, StackResources};
+use embassy_time::{Duration, Timer};
+use esp_hal::peripherals::WIFI;
+use esp_radio::wifi::{
+    AuthenticationMethodConfig, Config, ControllerConfig, Interface, WifiController,
+    sta::StationConfig,
+};
+use static_cell::StaticCell;
+
+/// Station settings, written into platform init from `<wifi>`.
+#[derive(Clone, Copy)]
+pub struct WifiConfig {
+    pub ssid: &'static str,
+    /// Empty means an open network.
+    pub password: &'static str,
+}
+
+#[derive(Debug)]
+pub enum WifiError {
+    Radio(esp_radio::wifi::WifiError),
+    /// An embassy task could not be spawned (pool exhausted).
+    Spawn,
+    /// `start` was called twice on one station.
+    AlreadyStarted,
+}
+
+impl From<esp_radio::wifi::WifiError> for WifiError {
+    fn from(e: esp_radio::wifi::WifiError) -> Self {
+        WifiError::Radio(e)
+    }
+}
+
+/// The static storage one station needs: its own embassy-net stack resources.
+pub struct WifiStorage {
+    resources: StaticCell<StackResources<4>>,
+}
+
+impl WifiStorage {
+    pub const fn new() -> Self {
+        Self {
+            resources: StaticCell::new(),
+        }
+    }
+}
+
+impl Default for WifiStorage {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A station radio plus the embassy-net stack network services run on.
+pub struct WifiStation {
+    config: WifiConfig,
+    stack: Stack<'static>,
+    runner: Mutex<RefCell<Option<Runner<'static, Interface>>>>,
+}
+
+static STORAGE: WifiStorage = WifiStorage::new();
+
+impl WifiStation {
+    pub fn new(config: WifiConfig) -> Self {
+        let (stack, runner) = build_stack();
+        Self {
+            config,
+            stack,
+            runner: Mutex::new(RefCell::new(Some(runner))),
+        }
+    }
+
+    /// Bring the radio up and spawn the association and network tasks. Returns
+    /// immediately; use [`WifiStation::wait_connected`] to wait for an address.
+    pub fn start(&self, wifi: WIFI<'static>, spawner: &Spawner) -> Result<(), WifiError> {
+        let runner = critical_section::with(|cs| self.runner.borrow(cs).borrow_mut().take())
+            .ok_or(WifiError::AlreadyStarted)?;
+        spawn_station(spawner, wifi, self.config, runner)
+    }
+
+    /// The embassy-net stack, for network services such as NTP.
+    pub fn stack(&self) -> Stack<'static> {
+        self.stack
+    }
+
+    /// Wait until the link is up and DHCP has assigned an address.
+    pub async fn wait_connected(&self) {
+        self.stack.wait_link_up().await;
+        self.stack.wait_config_up().await;
+    }
+}
+
+fn build_stack() -> (Stack<'static>, Runner<'static, Interface>) {
+    let rng = esp_hal::rng::Rng::new();
+    let seed = (u64::from(rng.random()) << 32) | u64::from(rng.random());
+    embassy_net::new(
+        Interface::station(),
+        embassy_net::Config::dhcpv4(Default::default()),
+        STORAGE.resources.init(StackResources::new()),
+        seed,
+    )
+}
+
+fn spawn_station(
+    spawner: &Spawner,
+    wifi: WIFI<'static>,
+    config: WifiConfig,
+    runner: Runner<'static, Interface>,
+) -> Result<(), WifiError> {
+    let mut controller = WifiController::new(wifi, ControllerConfig::default())?;
+
+    let authentication = if config.password.is_empty() {
+        AuthenticationMethodConfig::Open
+    } else {
+        AuthenticationMethodConfig::Wpa2Personal(config.password.try_into()?)
+    };
+    let station = StationConfig::default()
+        .with_ssid(config.ssid.try_into()?)
+        .with_authentication(authentication);
+    controller.set_config(&Config::Station(station))?;
+
+    let connection = connection_task(controller).map_err(|_| WifiError::Spawn)?;
+    spawner.spawn(connection);
+    let net = net_task(runner).map_err(|_| WifiError::Spawn)?;
+    spawner.spawn(net);
+    Ok(())
+}
+
+/// Keeps the station associated: connect, wait for a drop, retry.
+#[embassy_executor::task]
+async fn connection_task(mut controller: WifiController<'static>) {
+    loop {
+        match controller.connect_async().await {
+            Ok(_) => {
+                log::info!("wifi: connected");
+                let _ = controller.wait_for_disconnect_async().await;
+                log::warn!("wifi: disconnected, retrying");
+            }
+            Err(e) => {
+                log::warn!("wifi: connect failed: {:?}", e);
+                Timer::after(Duration::from_secs(5)).await;
+            }
+        }
+    }
+}
+
+/// Drives the embassy-net stack.
+#[embassy_executor::task]
+async fn net_task(mut runner: Runner<'static, Interface>) {
+    runner.run().await
+}
+"##
 }
 
 pub fn emit_wifi_component(
@@ -14,8 +171,7 @@ pub fn emit_wifi_component(
     chip: str,
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
-    let rust_type = "esp_radio::wifi::WifiController<'static>"
-    out.context_field = Option.Some(ContextField.new(wifi.id, rust_type))
+    out.context_field = Option.Some(ContextField.new(wifi.id, "crate::wifi_${wifi.id}::WifiStation"))
     out.deps.push(CargoDep {
         name: "esp-alloc",
         version: "0.12.0",
@@ -31,17 +187,16 @@ pub fn emit_wifi_component(
         version: "0.5.0",
         features: [chip.clone(), "esp-radio", "esp-alloc"],
     })
+    out.deps.push(CargoDep {
+        name: "embassy-net",
+        version: "0.9.1",
+        features: ["dhcpv4", "medium-ethernet"],
+    })
     out.pre_console_stmts.push("esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);")
     out.pre_console_stmts.push("esp_alloc::heap_allocator!(size: 36 * 1024);")
     let local = "__gorge_${wifi.id}"
-    out.init_stmts.push("let mut ${local} = esp_radio::wifi::WifiController::new(peripherals.WIFI, esp_radio::wifi::ControllerConfig::default()).unwrap();")
-    let auth = if wifi.password.len() == 0 {
-        "esp_radio::wifi::AuthenticationMethodConfig::Open"
-    } else {
-        "esp_radio::wifi::AuthenticationMethodConfig::Wpa2Personal(${rust_string_literal(wifi.password)}.try_into().unwrap())"
-    }
-    out.init_stmts.push("let ${local}_station = esp_radio::wifi::Config::Station(esp_radio::wifi::sta::StationConfig::default().with_ssid(${rust_string_literal(wifi.ssid)}.try_into().unwrap()).with_authentication(${auth}));")
-    out.init_stmts.push("${local}.set_config(&${local}_station).unwrap();")
-    out.init_stmts.push("let _ = ${local}.connect_async().await;")
+    out.init_stmts.push("let ${local} = crate::wifi_${wifi.id}::WifiStation::new(crate::wifi_${wifi.id}::WifiConfig { ssid: ${rust_string_literal(wifi.ssid)}, password: ${rust_string_literal(wifi.password)} });")
+    out.init_stmts.push("let _ = ${local}.start(peripherals.WIFI, &spawner);")
+    out.extra_files.push(esp32gorge.core.Artifact.new("src/wifi_${wifi.id}.rs", emit_wifi_module()))
     out
 }
