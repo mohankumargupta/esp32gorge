@@ -1,0 +1,26 @@
+namespace esp32gorge.backend.esphal
+
+test "topological order follows edges and is deterministic" {
+    let dag = InitDag.new()
+    let hal = dag.add_node(InitStage.HalInit, "hal")
+    let rtos = dag.add_node(InitStage.RtosStart, "rtos")
+    let bus = dag.add_node(InitStage.BusOrTimer, "bus")
+    let dev = dag.add_node(InitStage.DeviceOrChannel, "dev")
+    let bind = dag.add_node(InitStage.ContextBind, "context")
+    dag.add_edge(hal, rtos)
+    dag.add_edge(hal, bus)
+    dag.add_edge(rtos, dev)
+    dag.add_edge(bus, dev)
+    dag.add_edge(dev, bind)
+    let order = dag.topo_order()
+    assert order == Option.Some([0u32, 1u32, 2u32, 3u32, 4u32])
+}
+
+test "topological order reports a cycle" {
+    let dag = InitDag.new()
+    let a = dag.add_node(InitStage.BusOrTimer, "a")
+    let b = dag.add_node(InitStage.DeviceOrChannel, "b")
+    dag.add_edge(a, b)
+    dag.add_edge(b, a)
+    assert dag.topo_order().is_none()
+}

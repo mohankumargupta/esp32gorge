@@ -17,33 +17,72 @@ available = [
 #
 # Pin numbers and limitation groups follow esp-metadata-generated pin metadata:
 # - gpio_pins: every GPIO number exposed by the chip
+# - input_only_pins: pins that can only be inputs
 # - strapping_pins: boot strapping pins (usable, but affect boot mode)
 # - reserved_pins: pins reserved for the integrated SPI flash
-# - peripheral_counts: user-addressable main peripheral instances
+# - psram_pins: pins reserved when PSRAM is enabled
+# - adc1_pins / adc2_pins: pin -> ADC channel map
+# - rtc_pins: pins usable while the CPU is off (RTC domain)
+# - peripheral_blocks: concrete peripheral instances (launch a block by kind and index)
+# - ledc_timers / ledc_channels: LEDC block resource counts
 #
 # Chips without an entry here have no pin catalog yet and pin checks will fail
 # until their entry is added.
 
 [chip_capabilities.esp32c3]
 gpio_pins = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+input_only_pins = []
 strapping_pins = [2, 8, 9]
 reserved_pins = [11, 12, 13, 14, 15, 16, 17]
-peripheral_counts = [
-    { name = "uart", count = 2 },
-    { name = "i2c", count = 1 },
-    { name = "spi", count = 1 },
-    { name = "dma", count = 3 },
-    { name = "ledc_channels", count = 6 },
+psram_pins = []
+adc1_pins = [
+    { pin = 0, channel = 0 },
+    { pin = 1, channel = 1 },
+    { pin = 2, channel = 2 },
+    { pin = 3, channel = 3 },
+    { pin = 4, channel = 4 },
+]
+adc2_pins = []
+rtc_pins = []
+ledc_timers = 4
+ledc_channels = 6
+peripheral_blocks = [
+    { kind = "uart", index = 0 },
+    { kind = "uart", index = 1 },
+    { kind = "i2c", index = 0 },
+    { kind = "spi", index = 2 },
+    { kind = "ledc", index = 0 },
+    { kind = "dma", index = 0 },
+    { kind = "dma", index = 1 },
+    { kind = "dma", index = 2 },
 ]
 
 [chip_capabilities.esp32c6]
 gpio_pins = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+input_only_pins = []
 strapping_pins = [4, 5, 8, 9, 15]
 reserved_pins = [24, 25, 26, 27, 28, 29, 30]
-peripheral_counts = [
-    { name = "uart", count = 2 },
-    { name = "i2c", count = 1 },
-    { name = "spi", count = 1 },
-    { name = "dma", count = 3 },
-    { name = "ledc_channels", count = 6 },
+psram_pins = []
+adc1_pins = [
+    { pin = 0, channel = 0 },
+    { pin = 1, channel = 1 },
+    { pin = 2, channel = 2 },
+    { pin = 3, channel = 3 },
+    { pin = 4, channel = 4 },
+    { pin = 5, channel = 5 },
+    { pin = 6, channel = 6 },
+]
+adc2_pins = []
+rtc_pins = []
+ledc_timers = 4
+ledc_channels = 6
+peripheral_blocks = [
+    { kind = "uart", index = 0 },
+    { kind = "uart", index = 1 },
+    { kind = "i2c", index = 0 },
+    { kind = "spi", index = 2 },
+    { kind = "ledc", index = 0 },
+    { kind = "dma", index = 0 },
+    { kind = "dma", index = 1 },
+    { kind = "dma", index = 2 },
 ]

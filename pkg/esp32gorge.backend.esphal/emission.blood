@@ -1,0 +1,58 @@
+namespace esp32gorge.backend.esphal
+
+// The rigid "Eurorack contract": one small fixed record per peripheral or
+// device emitter. Emitters never touch a global mega-template.
+
+@derive(std.Eq, std.Show)
+pub struct ContextField {
+    pub name: str,
+    pub rust_type: str,
+}
+
+@derive(std.Eq, std.Show)
+pub struct ComponentEmission {
+    pub deps: Vec<CargoDep>,
+    pub imports: Vec<str>,
+    pub static_decls: Vec<str>,
+    pub init_stmts: Vec<str>,
+    pub context_field: Option<ContextField>,
+    pub extra_files: Vec<Artifact>,
+}
+
+pub fn ComponentEmission.empty() -> ComponentEmission {
+    ComponentEmission {
+        deps: [],
+        imports: [],
+        static_decls: [],
+        init_stmts: [],
+        context_field: Option.None,
+        extra_files: [],
+    }
+}
+
+pub fn push_unique(mut items: Vec<str>, value: str) {
+    if !items.contains(value) {
+        items.push(value.clone())
+    }
+}
+
+pub fn find_emission_by_id(emissions: Vec<ComponentEmission>, id: str) -> Option<ComponentEmission> {
+    let i: u64 = 0
+    while i < emissions.len() {
+        if emissions[i].context_field is .Some(field) {
+            if field.name == id {
+                return Option.Some(emissions[i].clone())
+            }
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+// Preserves Rust Option<u8> directly as Some(n) / None (no 0 sentinel).
+pub fn rust_option_u8(value: Option<u8>) -> str {
+    if value is .Some(number) {
+        return "Some(${number})"
+    }
+    "None"
+}

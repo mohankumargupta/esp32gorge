@@ -61,7 +61,7 @@ Replace coarse pin lists and post-hoc O(N²) IR validation with chip capability 
 
 - **M2.T2.C1** — `core/board: add Ledger service for multi-error diagnostics`
   - Define pure `service Ledger` (`emit_error(span: SpanId, ...)`, `emit_warning(...)`) and `layer LedgerCollect` (`caps: []`) so resolvers report every pin/wiring error with exact `line:column` instead of aborting on the first failure.
-  - The `layer` owns the collected diagnostic `Vec`; the caller reads it after the `provide` block (a layer cannot capture a `mut` `Vec`).
+  - The `layer` writes into a caller-created `std.sync.Shared<std.sync.Mutex<Vec<Diagnostic>>>` store; a `LedgerRead` control service reads it before the `provide` block ends (a layer cannot capture a `mut` `Vec`).
 - **M2.T2.C2** — `core/board: implement linear PinToken and BlockToken allocator`
   - Implement `linear` `PinToken`, `BlockToken`, `DmaToken`, and `ChannelToken` inside `ChipBoard` (sealed construction, no `.clone()`, `priv` fields):
     - O(1) claim checks against `PinCaps`, flash-reserved pins (`11..=17` on `esp32c3`), and peripheral instance counts.

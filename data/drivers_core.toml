@@ -1,0 +1,59 @@
+# Backend-neutral driver contracts.
+#
+# Each entry describes a device tag that can be used in `# devices`:
+# - kind: DriverKind enum variant
+# - bus: required bus kind ("i2c", "spi", or "uart")
+# - addresses: valid 7-bit I2C addresses (decimal); empty for SPI/UART drivers
+# - blocking: whether the driver supports blocking embedded-hal
+# - async: whether the driver supports embedded-hal-async
+# - requires_cs: whether the bus device needs a chip-select pin
+#
+# No crates.io names, versions, or Cargo features belong in core.
+
+[drivers.tmp102]
+kind = "Tmp102"
+bus = "i2c"
+addresses = [72, 73, 74, 75]
+blocking = true
+async = true
+requires_cs = false
+
+[drivers.sht31]
+kind = "Sht31"
+bus = "i2c"
+addresses = [68, 69]
+blocking = true
+async = false
+requires_cs = false
+
+[drivers.ads1115]
+kind = "Ads1115"
+bus = "i2c"
+addresses = [72, 73, 74, 75]
+blocking = true
+async = true
+requires_cs = false
+
+[drivers.bq27220]
+kind = "Bq27220"
+bus = "i2c"
+addresses = [85]
+blocking = false
+async = true
+requires_cs = false
+
+[drivers.tmp123]
+kind = "Tmp123"
+bus = "spi"
+addresses = []
+blocking = true
+async = true
+requires_cs = true
+
+[drivers.mhz19b]
+kind = "Mhz19b"
+bus = "uart"
+addresses = []
+blocking = true
+async = true
+requires_cs = false

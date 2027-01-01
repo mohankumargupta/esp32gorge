@@ -54,9 +54,9 @@ pkg/
 Instead of building `SystemIR` first and running O(N²) post-hoc checks in `validate_ir` (which also lose `SourcePos`), **make invalid hardware graphs unrepresentable at construction time**:
 
 #### A. Linear Silicon Allocator (`board.blood`)
-* `linear pub struct PinToken { priv pin: u8 }` (cannot be copied, cloned, or dropped unused; must be `move`d into a peripheral/device; `linear` also seals construction to the home package)
-* `linear pub struct BlockToken { priv block: PeripheralId }` (can be `move`d exclusively, `.split(...)` into sub-tokens like `LedcTimerToken` / `LedcChannelToken`, or `.into_shared()` returning copyable `BusRef` handles)
-* `linear pub struct DmaToken { priv channel: u8 }`
+* `pub linear struct PinToken { priv pin: u8 }` (cannot be copied, cloned, or dropped unused; must be `move`d into a peripheral/device; `linear` also seals construction to the home package)
+* `pub linear struct BlockToken { priv block: PeripheralId }` (can be `move`d exclusively, `.split(...)` into sub-tokens like `LedcTimerToken` / `LedcChannelToken`, or `.into_shared()` returning copyable `BusRef` handles)
+* `pub linear struct DmaToken { priv channel: u8 }`
 * Note: `@sealed` seals a `struct`, `trait`, or non-extern `service` to its home package (no foreign construction, `..` update, destructuring, trait impl, or layer). It does not stop `.clone()`, so the silicon tokens use `linear`, not `@sealed`. Keep token fields `priv`.
 * `ChipBoard` loads the target chip’s generated capability table (from `esp-metadata`: valid pins, input-only mask, flash/PSRAM reserved pins, strapping warnings, ADC1/2 channel map, peripheral counts).
 * Calling `board.claim_pin(pin, PinCap.Output, span)` checks chip bounds, flash-reserved pins, capability match, and uniqueness in **O(1)**—returning a `PinToken` or recording an exact `line:column` error.
@@ -70,7 +70,7 @@ Instead of building `SystemIR` first and running O(N²) post-hoc checks in `vali
   }
   ```
 * Every resolver function (`resolve_gpio`, `resolve_buses`, `resolve_pwm`, `resolve_adc`, `resolve_devices`) simply declares `needs { Ledger }` and continues validating the rest of the `.espf.txt` so users see **all** wiring errors in one run with exact `SpanId` locations.
-* `layer LedgerCollect` owns the collected `Vec<Diagnostic>`. A caller builds the layer, runs the resolvers inside `provide { LedgerCollect { ... } }`, and reads the diagnostics from the layer value after the block. A `layer` rejects `mut` captures, so the list lives in the layer, not in a caller `Vec`.
+* `layer LedgerCollect` writes into a `std.sync.Shared<std.sync.Mutex<Vec<Diagnostic>>>` store that the caller creates and passes to the layer. A caller runs resolvers inside `provide { LedgerCollect(store) }` and reads diagnostics through the `LedgerRead` control service before the block ends. A `layer` rejects `mut` captures and its own state is read-only inside ops, so the store uses a mutex.
 
 #### C. Unified `SystemIR` (No Split `AppSurface`)
 * `SystemIR` holds:

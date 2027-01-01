@@ -1,0 +1,36 @@
+// Generated from data/drivers_core.toml by `just generate`. Do not edit by hand.
+
+namespace esp32gorge.core
+
+@derive(Copy, std.Eq, std.Show)
+pub enum DriverKind {
+{% for name in drivers %}
+    {{ drivers[name].kind }},
+{% endfor %}
+}
+
+@derive(std.Eq, std.Show)
+pub struct DriverContract {
+    pub kind: DriverKind,
+    pub tag: str,
+    pub bus: BusKind,
+    pub addresses: Vec<u8>,
+    pub blocking: bool,
+    pub async: bool,
+    pub requires_cs: bool,
+}
+
+pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
+{% for name in drivers %}
+{% set d = drivers[name] %}
+    DriverContract {
+        kind: DriverKind.{{ d.kind }},
+        tag: "{{ name }}",
+        bus: BusKind.{{ d.bus | capitalize }},
+        addresses: [{% for address in d.addresses %}{{ address }}{% if not loop.last %}, {% endif %}{% endfor %}],
+        blocking: {% if d.blocking %}true{% else %}false{% endif %},
+        async: {% if d.async %}true{% else %}false{% endif %},
+        requires_cs: {% if d.requires_cs %}true{% else %}false{% endif %},
+    },
+{% endfor %}
+]

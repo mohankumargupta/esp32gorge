@@ -1,0 +1,494 @@
+namespace esp32gorge.backend.esphal
+
+const MINIMAL_SRC: str = r#"# esp32gorge
+<project name="minimal" chip="esp32c3" runtime="blocking" />
+<esp-generate profile="minimal" />
+# peripherals
+# devices
+# services
+"#
+
+const BLINKY_SRC: str = r#"# esp32gorge
+<project name="blinky" chip="esp32c3" runtime="blocking" />
+<esp-generate profile="minimal" />
+# peripherals
+# devices
+<led id="status_led" gpio="gpio4" />
+# services
+"#
+
+const HELLOWORLD_SRC: str = r#"# esp32gorge
+<project name="helloworld" chip="esp32c3" runtime="embassy" />
+<esp-generate profile="embassy" />
+<console output="uart" />
+# peripherals
+# devices
+# services
+"#
+
+const BLINKY_ASYNC_SRC: str = r#"# esp32gorge
+<project name="blinky_async" chip="esp32c3" runtime="async" />
+<esp-generate profile="async" />
+<console output="uart" />
+# peripherals
+# devices
+<led id="status_led" gpio="gpio4" />
+# services
+"#
+
+fn resolve_src(src: str) -> esp32gorge.core.SystemIR fails { esp32gorge.core.ParseError } {
+    let project = esp32gorge.core.parse(src)?
+    let outcome = esp32gorge.core.resolve_project(project, esp32gorge.core.SubstitutionMap.new())
+    outcome.ir
+}
+
+fn generated(artifacts: Vec<Artifact>, path: str) -> str {
+    for artifact in artifacts {
+        if artifact.path == path {
+            return artifact.content.clone()
+        }
+    }
+    ""
+}
+
+const CONFIG_ESP32C3: str = r##"# Keep compilation settings in this file and user/runtime settings in `esp-config.toml`.
+include = ["esp-config.toml"]
+
+[target.riscv32imc-unknown-none-elf]
+runner = "espflash flash --monitor --chip esp32c3"
+
+[build]
+rustflags = [
+  # Required to obtain backtraces (e.g. when using the "esp-backtrace" crate.)
+  # NOTE: May negatively impact performance of produced code
+  "-C", "force-frame-pointers",
+]
+
+target = "riscv32imc-unknown-none-elf"
+
+[unstable]
+build-std = ["core"]
+"##
+
+const PLATFORM_MINIMAL: str = r##"use esp_hal::clock::CpuClock;
+
+use crate::{app, Context};
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+
+pub(crate) fn run() -> ! {
+    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
+    let peripherals = esp_hal::init(config);
+
+    esp_log::init_usb!(peripherals);
+
+    let __gorge_ctx = Context::new();
+    app::run(__gorge_ctx)
+}
+"##
+
+const PLATFORM_BLINKY: str = r##"use esp_hal::clock::CpuClock;
+
+use crate::{app, Context};
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+
+pub(crate) fn run() -> ! {
+    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
+    let peripherals = esp_hal::init(config);
+
+    esp_log::init_usb!(peripherals);
+    let __gorge_status_led = Output::new(peripherals.GPIO4, Level::Low, OutputConfig::default());
+
+    let __gorge_ctx = Context::new(__gorge_status_led);
+    app::run(__gorge_ctx)
+}
+"##
+
+const PLATFORM_HELLOWORLD: str = r##"use embassy_executor::Spawner;
+use esp_hal::clock::CpuClock;
+use esp_hal::timer::timg::TimerGroup;
+
+use crate::{app, Context};
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+
+pub(crate) async fn run(spawner: Spawner) -> ! {
+    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
+    let peripherals = esp_hal::init(config);
+
+    esp_log::init_uart!(peripherals);
+
+    let timg0 = TimerGroup::new(peripherals.TIMG0);
+    esp_rtos::start(timg0.timer0);
+
+    let _ = spawner;
+    let __gorge_ctx = Context::new();
+    app::run(__gorge_ctx).await
+}
+"##
+
+const PLATFORM_BLINKY_ASYNC: str = r##"use embassy_executor::Spawner;
+use esp_hal::clock::CpuClock;
+use esp_hal::timer::timg::TimerGroup;
+
+use crate::{app, Context};
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+
+pub(crate) async fn run(spawner: Spawner) -> ! {
+    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
+    let peripherals = esp_hal::init(config);
+
+    esp_log::init_uart!(peripherals);
+
+    let timg0 = TimerGroup::new(peripherals.TIMG0);
+    esp_rtos::start(timg0.timer0);
+    let __gorge_status_led = Output::new(peripherals.GPIO4, Level::Low, OutputConfig::default());
+
+    let _ = spawner;
+    let __gorge_ctx = Context::new(__gorge_status_led);
+    app::run(__gorge_ctx).await
+}
+"##
+
+const CONTEXT_BLOCKING_EMPTY: str = r##"use esp_hal::delay::Delay as HalDelay;
+
+pub struct Delay {
+    inner: HalDelay,
+}
+
+impl Delay {
+    pub(crate) fn new() -> Self {
+        Self {
+            inner: HalDelay::new(),
+        }
+    }
+
+    pub fn sleep_ms(&self, ms: u32) {
+        self.inner.delay_millis(ms);
+    }
+}
+
+pub struct Context {
+    delay: Delay,
+}
+
+impl Context {
+    pub(crate) fn new() -> Self {
+        Self {
+            delay: Delay::new(),
+        }
+    }
+
+    pub fn delay(&self) -> &Delay {
+        &self.delay
+    }
+}
+"##
+
+const CONTEXT_BLOCKING_LED: str = r##"use esp_hal::delay::Delay as HalDelay;
+
+pub struct Delay {
+    inner: HalDelay,
+}
+
+impl Delay {
+    pub(crate) fn new() -> Self {
+        Self {
+            inner: HalDelay::new(),
+        }
+    }
+
+    pub fn sleep_ms(&self, ms: u32) {
+        self.inner.delay_millis(ms);
+    }
+}
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, Output};
+
+pub struct Context {
+    delay: Delay,
+    status_led: Output<'static>,
+}
+
+impl Context {
+    pub(crate) fn new(
+        status_led: Output<'static>,
+    ) -> Self {
+        Self {
+            delay: Delay::new(),
+            status_led,
+        }
+    }
+
+    pub fn delay(&self) -> &Delay {
+        &self.delay
+    }
+
+    pub fn status_led(&mut self) -> &mut Output<'static> {
+        &mut self.status_led
+    }
+}
+"##
+
+const CONTEXT_ASYNC_EMPTY: str = r##"use embassy_time::{Duration, Timer};
+
+pub struct Delay;
+
+impl Delay {
+    pub(crate) fn new() -> Self {
+        Self
+    }
+
+    pub async fn sleep_ms(&self, ms: u32) {
+        Timer::after(Duration::from_millis(ms as u64)).await;
+    }
+}
+
+pub struct Context {
+    delay: Delay,
+}
+
+impl Context {
+    pub(crate) fn new() -> Self {
+        Self {
+            delay: Delay::new(),
+        }
+    }
+
+    pub fn delay(&self) -> &Delay {
+        &self.delay
+    }
+}
+"##
+
+const CONTEXT_ASYNC_LED: str = r##"use embassy_time::{Duration, Timer};
+
+pub struct Delay;
+
+impl Delay {
+    pub(crate) fn new() -> Self {
+        Self
+    }
+
+    pub async fn sleep_ms(&self, ms: u32) {
+        Timer::after(Duration::from_millis(ms as u64)).await;
+    }
+}
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, Output};
+
+pub struct Context {
+    delay: Delay,
+    status_led: Output<'static>,
+}
+
+impl Context {
+    pub(crate) fn new(
+        status_led: Output<'static>,
+    ) -> Self {
+        Self {
+            delay: Delay::new(),
+            status_led,
+        }
+    }
+
+    pub fn delay(&self) -> &Delay {
+        &self.delay
+    }
+
+    pub fn status_led(&mut self) -> &mut Output<'static> {
+        &mut self.status_led
+    }
+}
+"##
+
+test "minimal snapshot emits exact Cargo, config, platform, and context" {
+    let ir = resolve_src(MINIMAL_SRC)?
+    let artifacts = lower(ir)?
+    assert generated(artifacts, "Cargo.toml") == r##"[package]
+edition      = "2024"
+name         = "minimal"
+rust-version = "1.100"
+version      = "0.1.0"
+
+[[bin]]
+bench = false
+name  = "minimal"
+path  = "./src/bin/main.rs"
+test  = false
+
+[lib]
+bench = false
+test  = false
+
+[dependencies]
+esp-hal = { version = "~1.3.0", features = ["esp32c3", "log-04", "unstable"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32c3", "log-04"] }
+log = "0.4.27"
+esp-backtrace = { version = "0.21.0", features = ["esp32c3", "log-04", "panic-handler"] }
+esp-log = { version = "0.1.0", features = ["esp32c3", "log-04"] }
+critical-section = "1.2.0"
+
+# For fine tuning these settings, please refer to https://doc.rust-lang.org/cargo/reference/profiles.html
+[profile.dev]
+# The default debug profile is too slow and too big for resource-constrained devices.
+# Always build with some optimizations enabled.
+opt-level = "s"
+
+[profile.release]
+codegen-units = 1     # LLVM can perform better optimizations using a single thread
+debug         = 2     # prefer slower builds but better debugging experience
+lto           = 'fat'
+opt-level     = 's'
+"##
+    assert generated(artifacts, ".cargo/config.toml") == CONFIG_ESP32C3
+    assert generated(artifacts, "src/platform.rs") == PLATFORM_MINIMAL
+    assert generated(artifacts, "src/context.rs") == CONTEXT_BLOCKING_EMPTY
+}
+
+test "helloworld snapshot emits exact Cargo, config, platform, and context" {
+    let ir = resolve_src(HELLOWORLD_SRC)?
+    let artifacts = lower(ir)?
+    assert generated(artifacts, "Cargo.toml") == r##"[package]
+edition      = "2024"
+name         = "helloworld"
+rust-version = "1.100"
+version      = "0.1.0"
+
+[[bin]]
+bench = false
+name  = "helloworld"
+path  = "./src/bin/main.rs"
+test  = false
+
+[lib]
+bench = false
+test  = false
+
+[dependencies]
+esp-hal = { version = "~1.3.0", features = ["esp32c3", "log-04", "unstable"] }
+esp-rtos = { version = "0.5.0", features = ["embassy", "esp32c3", "log-04"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32c3", "log-04"] }
+log = "0.4.27"
+embassy-executor = { version = "0.10.0", features = ["log"] }
+embassy-time = { version = "0.5.0", features = ["log"] }
+esp-backtrace = { version = "0.21.0", features = ["esp32c3", "log-04", "panic-handler"] }
+esp-log = { version = "0.1.0", features = ["esp32c3", "log-04"] }
+critical-section = "1.2.0"
+static_cell = "2.1.1"
+
+# For fine tuning these settings, please refer to https://doc.rust-lang.org/cargo/reference/profiles.html
+[profile.dev]
+# The default debug profile is too slow and too big for resource-constrained devices.
+# Always build with some optimizations enabled.
+opt-level = "s"
+
+[profile.release]
+codegen-units = 1     # LLVM can perform better optimizations using a single thread
+debug         = 2     # prefer slower builds but better debugging experience
+lto           = 'fat'
+opt-level     = 's'
+"##
+    assert generated(artifacts, ".cargo/config.toml") == CONFIG_ESP32C3
+    assert generated(artifacts, "src/platform.rs") == PLATFORM_HELLOWORLD
+    assert generated(artifacts, "src/context.rs") == CONTEXT_ASYNC_EMPTY
+}
+
+test "blinky snapshot emits exact Cargo, config, platform, and context" {
+    let ir = resolve_src(BLINKY_SRC)?
+    let artifacts = lower(ir)?
+    assert generated(artifacts, "Cargo.toml") == r##"[package]
+edition      = "2024"
+name         = "blinky"
+rust-version = "1.100"
+version      = "0.1.0"
+
+[[bin]]
+bench = false
+name  = "blinky"
+path  = "./src/bin/main.rs"
+test  = false
+
+[lib]
+bench = false
+test  = false
+
+[dependencies]
+esp-hal = { version = "~1.3.0", features = ["esp32c3", "log-04", "unstable"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32c3", "log-04"] }
+log = "0.4.27"
+esp-backtrace = { version = "0.21.0", features = ["esp32c3", "log-04", "panic-handler"] }
+esp-log = { version = "0.1.0", features = ["esp32c3", "log-04"] }
+critical-section = "1.2.0"
+
+# For fine tuning these settings, please refer to https://doc.rust-lang.org/cargo/reference/profiles.html
+[profile.dev]
+# The default debug profile is too slow and too big for resource-constrained devices.
+# Always build with some optimizations enabled.
+opt-level = "s"
+
+[profile.release]
+codegen-units = 1     # LLVM can perform better optimizations using a single thread
+debug         = 2     # prefer slower builds but better debugging experience
+lto           = 'fat'
+opt-level     = 's'
+"##
+    assert generated(artifacts, ".cargo/config.toml") == CONFIG_ESP32C3
+    assert generated(artifacts, "src/platform.rs") == PLATFORM_BLINKY
+    assert generated(artifacts, "src/context.rs") == CONTEXT_BLOCKING_LED
+}
+
+test "blinky_async snapshot emits exact Cargo, config, platform, and context" {
+    let ir = resolve_src(BLINKY_ASYNC_SRC)?
+    let artifacts = lower(ir)?
+    assert generated(artifacts, "Cargo.toml") == r##"[package]
+edition      = "2024"
+name         = "blinky_async"
+rust-version = "1.100"
+version      = "0.1.0"
+
+[[bin]]
+bench = false
+name  = "blinky_async"
+path  = "./src/bin/main.rs"
+test  = false
+
+[lib]
+bench = false
+test  = false
+
+[dependencies]
+esp-hal = { version = "~1.3.0", features = ["esp32c3", "log-04", "unstable"] }
+esp-rtos = { version = "0.5.0", features = ["embassy", "esp32c3", "log-04"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32c3", "log-04"] }
+log = "0.4.27"
+embassy-executor = { version = "0.10.0", features = ["log"] }
+embassy-time = { version = "0.5.0", features = ["log"] }
+esp-backtrace = { version = "0.21.0", features = ["esp32c3", "log-04", "panic-handler"] }
+esp-log = { version = "0.1.0", features = ["esp32c3", "log-04"] }
+critical-section = "1.2.0"
+static_cell = "2.1.1"
+
+# For fine tuning these settings, please refer to https://doc.rust-lang.org/cargo/reference/profiles.html
+[profile.dev]
+# The default debug profile is too slow and too big for resource-constrained devices.
+# Always build with some optimizations enabled.
+opt-level = "s"
+
+[profile.release]
+codegen-units = 1     # LLVM can perform better optimizations using a single thread
+debug         = 2     # prefer slower builds but better debugging experience
+lto           = 'fat'
+opt-level     = 's'
+"##
+    assert generated(artifacts, ".cargo/config.toml") == CONFIG_ESP32C3
+    assert generated(artifacts, "src/platform.rs") == PLATFORM_BLINKY_ASYNC
+    assert generated(artifacts, "src/context.rs") == CONTEXT_ASYNC_LED
+}
+
+test "Option<u8> renders as Some/None without sentinels" {
+    assert rust_option_u8(Option.None) == "None"
+    assert rust_option_u8(Option.Some(7u8)) == "Some(7)"
+}

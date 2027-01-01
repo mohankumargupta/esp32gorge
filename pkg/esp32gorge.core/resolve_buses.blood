@@ -1,0 +1,253 @@
+namespace esp32gorge.core
+
+// Resolves `<i2c>`, `<spi>`, and `<uart>` peripherals. Each bus claims its pins
+// and its silicon block through linear tokens on `ChipBoard`.
+
+// The bus id names its hardware instance: `i2c0` -> index 0, `spi2` -> 2.
+fn parse_bus_index(id: str, prefix: str) -> Option<u8> {
+    if !id.starts_with(prefix) {
+        return Option.None
+    }
+    let rest = id[prefix.len()..]
+    if rest.len() == 0 {
+        return Option.None
+    }
+    parse_u8_digits(rest)
+}
+
+fn claim_bus_identity(
+    el: RawElement,
+    subs: SubstitutionMap,
+    ir: SystemIR,
+    expect_tag: str,
+    prefix: str,
+) -> Option<(str, u8)> needs { Ledger } {
+    let id = required_attr(el, "id", subs)
+    let .Some(name) = id else { return Option.None }
+    if identifier_error(name) is .Some(msg) {
+        Ledger.emit_error(el.span, ResolveErrorKind.InvalidIdentifier, msg)
+        return Option.None
+    }
+    if ir.has_id(name) {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.DuplicateId,
+            "id '${name}' is used more than once",
+        )
+        return Option.None
+    }
+    let index = parse_bus_index(name, prefix)
+    if index is .Some(value) {
+        return Option.Some((name, value))
+    }
+    Ledger.emit_error(
+        el.span,
+        ResolveErrorKind.InvalidValue,
+        "<${expect_tag}> id '${name}' must name its hardware block, for example '${prefix}0'",
+    )
+    Option.None
+}
+
+fn claim_bus_block(
+    mut board: ChipBoard,
+    el: RawElement,
+    kind: BlockKind,
+    index: u8,
+) -> Option<BusRef> needs { Ledger } {
+    let maybe_token = board.claim_block_at(kind, index, el.span)
+    let .Some(token) = maybe_token else { return Option.None }
+    Option.Some(BlockToken.into_shared(move token))
+}
+
+fn resolve_frequency(el: RawElement, name: str, subs: SubstitutionMap) -> Option<u32> needs { Ledger } {
+    let text = required_attr(el, name, subs)
+    let .Some(value) = text else { return Option.None }
+    let hz = parse_frequency_hz(value)
+    let .Some(frequency) = hz else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "${name} '${value}' must be a frequency like '400kHz' or '1MHz'",
+        )
+        return Option.None
+    }
+    if frequency == 0u32 {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "${name} must be greater than zero",
+        )
+        return Option.None
+    }
+    Option.Some(frequency)
+}
+
+fn resolve_spi_mode(el: RawElement, subs: SubstitutionMap) -> Option<u8> needs { Ledger } {
+    let text = required_attr(el, "mode", subs)
+    let .Some(value) = text else { return Option.None }
+    let mode = parse_u8_digits(value)
+    let .Some(number) = mode else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "spi mode '${value}' must be 0, 1, 2, or 3",
+        )
+        return Option.None
+    }
+    if number > 3u8 {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "spi mode '${value}' must be 0, 1, 2, or 3",
+        )
+        return Option.None
+    }
+    Option.Some(number)
+}
+
+fn resolve_baud_rate(el: RawElement, subs: SubstitutionMap) -> Option<u32> needs { Ledger } {
+    let text = required_attr(el, "baud_rate", subs)
+    let .Some(value) = text else { return Option.None }
+    let rate = parse_u32_digits(value)
+    let .Some(number) = rate else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "baud_rate '${value}' must be a decimal number",
+        )
+        return Option.None
+    }
+    if number == 0u32 {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "baud_rate must be greater than zero",
+        )
+        return Option.None
+    }
+    Option.Some(number)
+}
+
+fn empty_bus(id: str, bus: BusRef, span: SpanId) -> BusComponent {
+    BusComponent {
+        id: id.clone(),
+        bus: bus,
+        sda: Option.None,
+        scl: Option.None,
+        sck: Option.None,
+        mosi: Option.None,
+        miso: Option.None,
+        tx: Option.None,
+        rx: Option.None,
+        frequency_hz: Option.None,
+        baud_rate: Option.None,
+        spi_mode: Option.None,
+        span: span,
+    }
+}
+
+fn resolve_i2c(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut ir: SystemIR) needs { Ledger } {
+    let sda = claim_pin_attr(mut board, el, "sda", PinCap.InputOutput, subs)
+    let scl = claim_pin_attr(mut board, el, "scl", PinCap.InputOutput, subs)
+    let frequency = resolve_frequency(el, "frequency", subs)
+    let ident = claim_bus_identity(el, subs, ir, "i2c", "i2c")
+    let .Some(pair) = ident else { return }
+    let name = pair.0
+    let index = pair.1
+    let block = claim_bus_block(mut board, el, BlockKind.I2c, index)
+    let .Some(bus_ref) = block else { return }
+    let .Some(sda_pin) = sda else { return }
+    let .Some(scl_pin) = scl else { return }
+    let .Some(hz) = frequency else { return }
+
+    let bus = empty_bus(name, bus_ref, el.span)
+    bus.sda = Option.Some(sda_pin)
+    bus.scl = Option.Some(scl_pin)
+    bus.frequency_hz = Option.Some(hz)
+    let node = ir.push_component(Component.I2cBus(bus))
+    ir.add_export(name, node, ExportKind.I2cBus, el.span)
+}
+
+fn resolve_spi(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut ir: SystemIR) needs { Ledger } {
+    let sck = claim_pin_attr(mut board, el, "sclk", PinCap.InputOutput, subs)
+    let mosi = claim_pin_attr(mut board, el, "mosi", PinCap.InputOutput, subs)
+    let miso = claim_optional_pin_attr(mut board, el, "miso", PinCap.InputOutput, subs)
+    let mode = resolve_spi_mode(el, subs)
+    let frequency = resolve_frequency(el, "frequency", subs)
+    let ident = claim_bus_identity(el, subs, ir, "spi", "spi")
+    let .Some(pair) = ident else { return }
+    let name = pair.0
+    let index = pair.1
+    let block = claim_bus_block(mut board, el, BlockKind.Spi, index)
+    let .Some(bus_ref) = block else { return }
+    let .Some(sck_pin) = sck else { return }
+    let .Some(mosi_pin) = mosi else { return }
+    let .Some(spi_mode) = mode else { return }
+    let .Some(hz) = frequency else { return }
+
+    let bus = empty_bus(name, bus_ref, el.span)
+    bus.sck = Option.Some(sck_pin)
+    bus.mosi = Option.Some(mosi_pin)
+    bus.miso = miso
+    bus.spi_mode = Option.Some(spi_mode)
+    bus.frequency_hz = Option.Some(hz)
+    let node = ir.push_component(Component.SpiBus(bus))
+    ir.add_export(name, node, ExportKind.SpiBus, el.span)
+}
+
+fn resolve_uart(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut ir: SystemIR) needs { Ledger } {
+    let tx = claim_pin_attr(mut board, el, "tx", PinCap.Output, subs)
+    let rx = claim_pin_attr(mut board, el, "rx", PinCap.Input, subs)
+    let baud = resolve_baud_rate(el, subs)
+    let ident = claim_bus_identity(el, subs, ir, "uart", "uart")
+    let .Some(pair) = ident else { return }
+    let name = pair.0
+    let index = pair.1
+    let block = claim_bus_block(mut board, el, BlockKind.Uart, index)
+    let .Some(bus_ref) = block else { return }
+    let .Some(tx_pin) = tx else { return }
+    let .Some(rx_pin) = rx else { return }
+    let .Some(baud_rate) = baud else { return }
+
+    let bus = empty_bus(name, bus_ref, el.span)
+    bus.tx = Option.Some(tx_pin)
+    bus.rx = Option.Some(rx_pin)
+    bus.baud_rate = Option.Some(baud_rate)
+    let node = ir.push_component(Component.UartBus(bus))
+    ir.add_export(name, node, ExportKind.UartBus, el.span)
+}
+
+pub fn resolve_buses(
+    project: RawESP32Project,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let idx = section_index(project, "peripherals")
+    let .Some(si) = idx else { return }
+    let section = project.sections[si]
+    let i: u64 = 0
+    while i < section.elements.len() {
+        let el = section.elements[i]
+        if el.tag == "i2c" {
+            resolve_i2c(el, subs, mut board, mut ir)
+        } else if el.tag == "spi" {
+            resolve_spi(el, subs, mut board, mut ir)
+        } else if el.tag == "uart" {
+            resolve_uart(el, subs, mut board, mut ir)
+        } else if el.tag == "gpio" {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.UnknownTag,
+                "<gpio> is not a peripheral; declare it in # devices",
+            )
+        } else {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.UnknownTag,
+                "unknown peripheral tag <${el.tag}>",
+            )
+        }
+        i = i + 1
+    }
+}

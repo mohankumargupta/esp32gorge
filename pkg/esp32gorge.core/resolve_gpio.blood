@@ -1,0 +1,128 @@
+namespace esp32gorge.core
+
+// Resolves GPIO devices: `<led>`, `<button>`, and the raw `<gpio>` escape hatch.
+
+pub fn claim_pin_attr(
+    mut board: ChipBoard,
+    el: RawElement,
+    name: str,
+    cap: PinCap,
+    subs: SubstitutionMap,
+) -> Option<u8> needs { Ledger } {
+    let text = required_attr(el, name, subs)
+    let .Some(value) = text else { return Option.None }
+    let pin = parse_gpio_name(value)
+    let .Some(pin_number) = pin else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "attribute '${name}' must be a pin name like 'gpio4', not '${value}'",
+        )
+        return Option.None
+    }
+    let maybe_token = board.claim_pin(pin_number, cap, el.span)
+    let .Some(token) = maybe_token else { return Option.None }
+    Option.Some(PinToken.take(move token))
+}
+
+pub fn claim_optional_pin_attr(
+    mut board: ChipBoard,
+    el: RawElement,
+    name: str,
+    cap: PinCap,
+    subs: SubstitutionMap,
+) -> Option<u8> needs { Ledger } {
+    let text = optional_attr(el, name, subs)
+    let .Some(value) = text else { return Option.None }
+    let pin = parse_gpio_name(value)
+    let .Some(pin_number) = pin else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "attribute '${name}' must be a pin name like 'gpio4', not '${value}'",
+        )
+        return Option.None
+    }
+    let maybe_token = board.claim_pin(pin_number, cap, el.span)
+    let .Some(token) = maybe_token else { return Option.None }
+    Option.Some(PinToken.take(move token))
+}
+
+fn resolve_gpio_direction(el: RawElement, role: GpioRole, subs: SubstitutionMap) -> Option<GpioDirection> needs { Ledger } {
+    if role == GpioRole.Led {
+        return Option.Some(GpioDirection.Output)
+    }
+    if role == GpioRole.Button {
+        return Option.Some(GpioDirection.Input)
+    }
+    let direction = required_attr(el, "direction", subs)
+    let .Some(text) = direction else { return Option.None }
+    if text == "input" {
+        return Option.Some(GpioDirection.Input)
+    }
+    if text == "output" {
+        return Option.Some(GpioDirection.Output)
+    }
+    Ledger.emit_error(
+        el.span,
+        ResolveErrorKind.InvalidValue,
+        "direction must be 'input' or 'output', not '${text}'",
+    )
+    Option.None
+}
+
+fn resolve_gpio_element(
+    el: RawElement,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let role = if el.tag == "led" {
+        GpioRole.Led
+    } else if el.tag == "button" {
+        GpioRole.Button
+    } else {
+        GpioRole.Raw
+    }
+    let direction = resolve_gpio_direction(el, role, subs)
+    let .Some(dir) = direction else { return }
+    let cap = if dir == GpioDirection.Input {
+        PinCap.Input
+    } else {
+        PinCap.Output
+    }
+
+    let pin = claim_pin_attr(mut board, el, "gpio", cap, subs)
+    let id = claim_element_id(el, subs, ir)
+    let .Some(name) = id else { return }
+    let .Some(pin_number) = pin else { return }
+
+    let component = GpioComponent {
+        id: name.clone(),
+        role: role,
+        pin: pin_number,
+        direction: dir,
+        span: el.span,
+    }
+    let node = ir.push_component(Component.Gpio(component))
+    ir.add_export(name, node, ExportKind.Gpio, el.span)
+}
+
+pub fn resolve_gpio(
+    project: RawESP32Project,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let idx = section_index(project, "devices")
+    let .Some(si) = idx else { return }
+    let section = project.sections[si]
+    let i: u64 = 0
+    while i < section.elements.len() {
+        let el = section.elements[i]
+        if el.tag == "led" || el.tag == "button" || el.tag == "gpio" {
+            resolve_gpio_element(el, subs, mut board, mut ir)
+        }
+        i = i + 1
+    }
+}

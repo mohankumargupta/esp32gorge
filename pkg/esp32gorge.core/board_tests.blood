@@ -1,0 +1,168 @@
+namespace esp32gorge.core
+
+fn span(id: u32) -> SpanId {
+    SpanId { id: id }
+}
+
+fn take_pin(move maybe: Option<PinToken>) -> Option<u8> {
+    let .Some(token) = move maybe else { return Option.None }
+    Option.Some(PinToken.take(move token))
+}
+
+fn take_block(move maybe: Option<BlockToken>) -> Option<BusRef> {
+    let .Some(token) = move maybe else { return Option.None }
+    Option.Some(BlockToken.into_shared(move token))
+}
+
+fn take_dma(move maybe: Option<DmaToken>) -> Option<u8> {
+    let .Some(token) = move maybe else { return Option.None }
+    Option.Some(DmaToken.take(move token))
+}
+
+fn take_channel(move maybe: Option<ChannelToken>) -> Option<u8> {
+    let .Some(token) = move maybe else { return Option.None }
+    Option.Some(ChannelToken.take(move token))
+}
+
+fn take_ledc(move maybe: Option<LedcTokens>) -> Option<(u64, u64)> {
+    let .Some(tokens) = move maybe else { return Option.None }
+    let LedcTokens { timers, channels } = move tokens
+    let timer_count: u64 = 0
+    for t in move timers {
+        let _n = LedcTimerToken.take(move t)
+        timer_count = timer_count + 1
+    }
+    let channel_count: u64 = 0
+    for c in move channels {
+        let _n = ChannelToken.take(move c)
+        channel_count = channel_count + 1
+    }
+    Option.Some((timer_count, channel_count))
+}
+
+test "claims a pin, warns on strapping, and rejects double claim" {
+    let board = ChipBoard.new("esp32c3").get()?
+    let store = ledger_store_new()
+    provide { LedgerCollect(store) } {
+        assert take_pin(board.claim_pin(8u8, PinCap.Output, span(1))) == Option.Some(8u8)
+        assert take_pin(board.claim_pin(8u8, PinCap.Output, span(2))).is_none()
+        let diags = LedgerRead.diagnostics()
+        assert diags.len() == 2
+        assert diags[0].severity == Severity.Warning
+        assert diags[0].span == span(1)
+        assert diags[1].kind == Option.Some(ResolveErrorKind.PinConflict)
+        assert diags[1].span == span(2)
+        assert LedgerRead.error_count() == 1u64
+        assert LedgerRead.warning_count() == 1u64
+    }
+    ledger_store_release(move store)
+}
+
+test "rejects flash-reserved, out-of-range, and missing-ADC pins" {
+    let board = ChipBoard.new("esp32c3").get()?
+    let store = ledger_store_new()
+    provide { LedgerCollect(store) } {
+        assert take_pin(board.claim_pin(11u8, PinCap.Output, span(10))).is_none()
+        assert take_pin(board.claim_pin(40u8, PinCap.Input, span(11))).is_none()
+        assert take_pin(board.claim_pin(5u8, PinCap.Adc2, span(12))).is_none()
+        assert take_pin(board.claim_pin(4u8, PinCap.Output, span(13))) == Option.Some(4u8)
+        let diags = LedgerRead.diagnostics()
+        assert diags.len() == 3
+        assert diags[0].kind == Option.Some(ResolveErrorKind.PinFlashReserved)
+        assert diags[0].span == span(10)
+        assert diags[1].kind == Option.Some(ResolveErrorKind.PinOutOfRange)
+        assert diags[1].span == span(11)
+        assert diags[2].kind == Option.Some(ResolveErrorKind.PinCapabilityMismatch)
+        assert diags[2].span == span(12)
+    }
+    ledger_store_release(move store)
+}
+
+test "claims ADC pins when the channel exists" {
+    let board = ChipBoard.new("esp32c3").get()?
+    let store = ledger_store_new()
+    provide { LedgerCollect(store) } {
+        assert take_pin(board.claim_pin(4u8, PinCap.Adc1, span(1))) == Option.Some(4u8)
+        assert take_pin(board.claim_pin(5u8, PinCap.Input, span(2))) == Option.Some(5u8)
+        assert LedgerRead.error_count() == 0u64
+    }
+    ledger_store_release(move store)
+}
+
+test "exhausts peripheral instances and rejects conflicting claims" {
+    let board = ChipBoard.new("esp32c3").get()?
+    let store = ledger_store_new()
+    provide { LedgerCollect(store) } {
+        let maybe_bus = take_block(board.claim_block(BlockKind.I2c, span(20)))
+        assert maybe_bus == Option.Some(BusRef { kind: BlockKind.I2c, index: 0u8 })
+        assert take_block(board.claim_block(BlockKind.I2c, span(21))).is_none()
+        assert take_block(board.claim_block_at(BlockKind.I2c, 0u8, span(22))).is_none()
+        let diags = LedgerRead.diagnostics()
+        assert diags.len() == 2
+        assert diags[0].kind == Option.Some(ResolveErrorKind.PeripheralExhausted)
+        assert diags[0].span == span(21)
+        assert diags[1].kind == Option.Some(ResolveErrorKind.PeripheralConflict)
+        assert diags[1].span == span(22)
+    }
+    ledger_store_release(move store)
+}
+
+test "exhausts DMA channels after three claims" {
+    let board = ChipBoard.new("esp32c3").get()?
+    let store = ledger_store_new()
+    provide { LedgerCollect(store) } {
+        assert take_dma(board.claim_dma(span(30))) == Option.Some(0u8)
+        assert take_dma(board.claim_dma(span(31))) == Option.Some(1u8)
+        assert take_dma(board.claim_dma(span(32))) == Option.Some(2u8)
+        assert take_dma(board.claim_dma(span(33))).is_none()
+        let diags = LedgerRead.diagnostics()
+        assert diags.len() == 1
+        assert diags[0].kind == Option.Some(ResolveErrorKind.DmaExhausted)
+        assert diags[0].span == span(33)
+    }
+    ledger_store_release(move store)
+}
+
+test "splits an LEDC block into timers and channels" {
+    let board = ChipBoard.new("esp32c3").get()?
+    let store = ledger_store_new()
+    provide { LedgerCollect(store) } {
+        let .Some(block) = board.claim_block(BlockKind.Ledc, span(40)) else {
+            assert false
+            return
+        }
+        let counts = take_ledc(board.split_ledc(block, 2u8, 3u8, span(41)))
+        assert counts == Option.Some((2u64, 3u64))
+
+        assert take_channel(board.claim_channel(span(42))) == Option.Some(0u8)
+        assert take_channel(board.claim_channel(span(43))) == Option.Some(1u8)
+        assert take_channel(board.claim_channel(span(44))) == Option.Some(2u8)
+        assert take_channel(board.claim_channel(span(45))) == Option.Some(3u8)
+        assert take_channel(board.claim_channel(span(46))) == Option.Some(4u8)
+        assert take_channel(board.claim_channel(span(47))) == Option.Some(5u8)
+        assert take_channel(board.claim_channel(span(48))).is_none()
+        let diags = LedgerRead.diagnostics()
+        assert diags.len() == 1
+        assert diags[0].kind == Option.Some(ResolveErrorKind.ChannelExhausted)
+        assert diags[0].span == span(48)
+    }
+    ledger_store_release(move store)
+}
+
+test "rejects a split that exceeds LEDC resources and an unknown chip" {
+    let board = ChipBoard.new("esp32c3").get()?
+    let store = ledger_store_new()
+    provide { LedgerCollect(store) } {
+        let .Some(block) = board.claim_block(BlockKind.Ledc, span(50)) else {
+            assert false
+            return
+        }
+        assert take_ledc(board.split_ledc(block, 5u8, 1u8, span(51))).is_none()
+        let diags = LedgerRead.diagnostics()
+        assert diags.len() == 1
+        assert diags[0].kind == Option.Some(ResolveErrorKind.ChannelExhausted)
+        assert diags[0].span == span(51)
+    }
+    ledger_store_release(move store)
+    assert ChipBoard.new("esp32s3").is_none()
+}

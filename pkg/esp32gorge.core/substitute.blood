@@ -1,0 +1,145 @@
+namespace esp32gorge.core
+
+// Single-pass `env:NAME` substitution.
+// Only an attribute value written exactly `env:NAME` is a reference.
+// `env:` and `env: NAME` stay literal. A resolved value is never scanned again.
+
+@derive(std.Eq, std.Show)
+pub struct SubstitutionEntry {
+    pub name: str,
+    pub value: str,
+}
+
+@derive(std.Eq, std.Show)
+pub struct SubstitutionMap {
+    pub entries: Vec<SubstitutionEntry>,
+}
+
+pub fn SubstitutionMap.new() -> SubstitutionMap {
+    SubstitutionMap { entries: [] }
+}
+
+pub fn SubstitutionMap.insert(mut map: SubstitutionMap, name: str, value: str) {
+    let i: u64 = 0
+    while i < map.entries.len() {
+        if map.entries[i].name == name {
+            map.entries[i].value = value.clone()
+            return
+        }
+        i = i + 1
+    }
+    map.entries.push(SubstitutionEntry { name: name.clone(), value: value.clone() })
+}
+
+pub fn SubstitutionMap.get(map: SubstitutionMap, name: str) -> Option<str> {
+    let i: u64 = 0
+    while i < map.entries.len() {
+        if map.entries[i].name == name {
+            return Option.Some(map.entries[i].value.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+@derive(std.Eq, std.Show)
+pub enum EnvExpansion {
+    Literal,
+    Resolved { value: str },
+    Missing { name: str },
+}
+
+// Returns the NAME when `value` is exactly `env:NAME` with a valid name.
+pub fn env_var_name(value: str) -> Option<str> {
+    if !value.starts_with("env:") || value.len() <= 4 {
+        return Option.None
+    }
+    let rest = value[4..]
+    let i: u64 = 0
+    while i < rest.len() {
+        let b = rest.byte(i)
+        let letter = (b >= 0x41u8 && b <= 0x5Au8) || (b >= 0x61u8 && b <= 0x7Au8)
+        let digit = b >= 0x30u8 && b <= 0x39u8
+        if i == 0 {
+            if !letter && b != 0x5Fu8 {
+                return Option.None
+            }
+        } else if !letter && !digit && b != 0x5Fu8 {
+            return Option.None
+        }
+        i = i + 1
+    }
+    Option.Some(rest.clone())
+}
+
+pub fn expand_env(value: str, subs: SubstitutionMap) -> EnvExpansion {
+    let name = env_var_name(value)
+    let .Some(var_name) = name else { return EnvExpansion.Literal }
+    let found = subs.get(var_name)
+    if found is .Some(resolved) {
+        return EnvExpansion.Resolved { value: resolved }
+    }
+    EnvExpansion.Missing { name: var_name }
+}
+
+// Required scalar attribute with env:NAME substitution. Emits a diagnostic
+// when the attribute is missing or its env variable is not set.
+pub fn required_attr(el: RawElement, name: str, subs: SubstitutionMap) -> Option<str> needs { Ledger } {
+    let i: u64 = 0
+    while i < el.attributes.len() {
+        let a = el.attributes[i]
+        if a.name == name && !a.is_list {
+            match expand_env(a.value, subs) {
+                EnvExpansion.Literal => {
+                    return Option.Some(a.value.clone())
+                }
+                EnvExpansion.Resolved { value } => {
+                    return Option.Some(value)
+                }
+                EnvExpansion.Missing { name: env_name } => {
+                    Ledger.emit_error(
+                        a.span,
+                        ResolveErrorKind.MissingEnvVar,
+                        "environment variable '${env_name}' is not set for attribute '${name}'",
+                    )
+                    return Option.None
+                }
+            }
+        }
+        i = i + 1
+    }
+    Ledger.emit_error(
+        el.span,
+        ResolveErrorKind.MissingAttribute,
+        "missing required attribute '${name}' on <${el.tag}>",
+    )
+    Option.None
+}
+
+// Optional scalar attribute with env:NAME substitution. No error when absent.
+pub fn optional_attr(el: RawElement, name: str, subs: SubstitutionMap) -> Option<str> needs { Ledger } {
+    let i: u64 = 0
+    while i < el.attributes.len() {
+        let a = el.attributes[i]
+        if a.name == name && !a.is_list {
+            match expand_env(a.value, subs) {
+                EnvExpansion.Literal => {
+                    return Option.Some(a.value.clone())
+                }
+                EnvExpansion.Resolved { value } => {
+                    return Option.Some(value)
+                }
+                EnvExpansion.Missing { name: env_name } => {
+                    Ledger.emit_error(
+                        a.span,
+                        ResolveErrorKind.MissingEnvVar,
+                        "environment variable '${env_name}' is not set for attribute '${name}'",
+                    )
+                    return Option.None
+                }
+            }
+        }
+        i = i + 1
+    }
+    Option.None
+}

@@ -1,0 +1,65 @@
+namespace esp32gorge.backend.esphal
+
+// Version-aware Cargo dependency list. Adding the same crate with the same
+// version merges features; a different version fails loudly.
+
+@derive(std.Eq, std.Show)
+pub struct CargoDep {
+    pub name: str,
+    pub version: str,
+    pub features: Vec<str>,
+}
+
+@derive(std.Eq, std.Show)
+pub struct CargoError {
+    pub crate_name: str,
+    pub detail: str,
+}
+
+pub fn add_cargo_dep(mut deps: Vec<CargoDep>, dep: CargoDep) fails { CargoError } {
+    let i: u64 = 0
+    while i < deps.len() {
+        if deps[i].name == dep.name {
+            if deps[i].version != dep.version {
+                fail CargoError {
+                    crate_name: dep.name.clone(),
+                    detail: "conflicting versions '${deps[i].version}' and '${dep.version}'",
+                }
+            }
+            let f: u64 = 0
+            while f < dep.features.len() {
+                let feature = dep.features[f]
+                if !deps[i].features.contains(feature) {
+                    deps[i].features.push(feature.clone())
+                }
+                f = f + 1
+            }
+            return
+        }
+        i = i + 1
+    }
+    deps.push(CargoDep {
+        name: dep.name.clone(),
+        version: dep.version.clone(),
+        features: dep.features.clone(),
+    })
+}
+
+pub fn cargo_dep_line(dep: CargoDep) -> str {
+    if dep.features.len() == 0 {
+        return "${dep.name} = \"${dep.version}\""
+    }
+    let out = "${dep.name} = { version = \"${dep.version}\", features = ["
+    let i: u64 = 0
+    while i < dep.features.len() {
+        if i > 0 {
+            out.push(", ")
+        }
+        out.push("\"")
+        out.push(dep.features[i])
+        out.push("\"")
+        i = i + 1
+    }
+    out.push("] }")
+    out
+}

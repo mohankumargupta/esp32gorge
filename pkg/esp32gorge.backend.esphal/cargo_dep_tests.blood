@@ -1,0 +1,35 @@
+namespace esp32gorge.backend.esphal
+
+test "cargo deps merge compatible features and reject conflicts" {
+    let deps: Vec<CargoDep> = []
+    let first_features: Vec<str> = []
+    first_features.push("async")
+    add_cargo_dep(mut deps, CargoDep { name: "tmp1x2", version: "1.1.0", features: first_features })?
+    let second_features: Vec<str> = []
+    second_features.push("async")
+    second_features.push("extra")
+    add_cargo_dep(mut deps, CargoDep { name: "tmp1x2", version: "1.1.0", features: second_features })?
+    assert deps.len() == 1
+    assert deps[0].features.len() == 2
+    assert deps[0].features.contains("extra")
+
+    let conflict: Option<CargoError> = try {
+        add_cargo_dep(mut deps, CargoDep { name: "tmp1x2", version: "2.0.0", features: [] })?
+        Option.None
+    } catch {
+        err => Option.Some(err)
+    }
+    assert conflict.is_some()
+    if conflict is .Some(err) {
+        assert err.crate_name == "tmp1x2"
+    }
+}
+
+test "cargo dep line formats plain and feature dependencies" {
+    assert cargo_dep_line(CargoDep { name: "log", version: "0.4.27", features: [] }) == "log = \"0.4.27\""
+    let features: Vec<str> = []
+    features.push("embassy")
+    features.push("log-04")
+    let line = cargo_dep_line(CargoDep { name: "esp-rtos", version: "0.5.0", features: features })
+    assert line == "esp-rtos = { version = \"0.5.0\", features = [\"embassy\", \"log-04\"] }"
+}

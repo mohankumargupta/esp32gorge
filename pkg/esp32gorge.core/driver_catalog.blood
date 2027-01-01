@@ -1,0 +1,36 @@
+namespace esp32gorge.core
+
+// Bus kinds and accessors over the generated driver contract catalog (drivers_core.blood).
+
+@derive(Copy, std.Eq, std.Show)
+pub enum BusKind {
+    I2c,
+    Spi,
+    Uart,
+}
+
+pub fn driver_contracts() -> Vec<DriverContract> {
+    DRIVER_CONTRACTS.clone()
+}
+
+pub fn driver_contract(kind: DriverKind) -> Option<DriverContract> {
+    let i: u64 = 0
+    while i < DRIVER_CONTRACTS.len() {
+        if DRIVER_CONTRACTS[i].kind == kind {
+            return Option.Some(DRIVER_CONTRACTS[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn driver_kind_for_tag(tag: str) -> Option<DriverKind> {
+    let i: u64 = 0
+    while i < DRIVER_CONTRACTS.len() {
+        if DRIVER_CONTRACTS[i].tag == tag {
+            return Option.Some(DRIVER_CONTRACTS[i].kind)
+        }
+        i = i + 1
+    }
+    Option.None
+}

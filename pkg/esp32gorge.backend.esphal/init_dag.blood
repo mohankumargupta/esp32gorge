@@ -1,0 +1,96 @@
+namespace esp32gorge.backend.esphal
+
+// Explicit initialization DAG. Nodes carry a stage and a label; Kahn's
+// algorithm gives a deterministic topological order and detects cycles.
+
+@derive(Copy, std.Eq, std.Show)
+pub enum InitStage {
+    HalInit,
+    RtosStart,
+    DmaAlloc,
+    BusOrTimer,
+    SharedBusCell,
+    DeviceOrChannel,
+    ContextBind,
+}
+
+@derive(std.Eq, std.Show)
+pub struct InitNode {
+    pub id: u32,
+    pub stage: InitStage,
+    pub label: str,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub struct InitEdge {
+    pub from: u32,
+    pub to: u32,
+}
+
+@derive(std.Eq, std.Show)
+pub struct InitDag {
+    pub nodes: Vec<InitNode>,
+    pub edges: Vec<InitEdge>,
+}
+
+pub fn InitDag.new() -> InitDag {
+    InitDag { nodes: [], edges: [] }
+}
+
+pub fn InitDag.add_node(mut dag: InitDag, stage: InitStage, label: str) -> u32 {
+    let id = dag.nodes.len().to_u32()
+    dag.nodes.push(InitNode { id: id, stage: stage, label: label.clone() })
+    id
+}
+
+pub fn InitDag.add_edge(mut dag: InitDag, from: u32, to: u32) {
+    dag.edges.push(InitEdge { from: from, to: to })
+}
+
+// Returns the topological order (node ids), breaking ties by insertion order.
+// Returns None when the graph contains a cycle.
+pub fn InitDag.topo_order(dag: InitDag) -> Option<Vec<u32>> {
+    let count = dag.nodes.len()
+    let indegree: Vec<u32> = []
+    let emitted: Vec<bool> = []
+    let i: u64 = 0
+    while i < count {
+        indegree.push(0u32)
+        emitted.push(false)
+        i = i + 1
+    }
+    for edge in dag.edges {
+        let to = edge.to.to_u64()
+        if to < count {
+            indegree[to] = indegree[to] + 1u32
+        }
+    }
+    let order: Vec<u32> = []
+    let step: u64 = 0
+    while step < count {
+        let picked: u64 = count
+        let n: u64 = 0
+        while n < count {
+            if !emitted[n] && indegree[n] == 0u32 {
+                picked = n
+                break
+            }
+            n = n + 1
+        }
+        if picked == count {
+            return Option.None
+        }
+        emitted[picked] = true
+        order.push(picked.to_u32())
+        for edge in dag.edges {
+            if edge.from.to_u64() == picked {
+                let to = edge.to.to_u64()
+                if to < count {
+                    indegree[to] = indegree[to] - 1u32
+                }
+            }
+        }
+        step = step + 1
+    }
+    Option.Some(order)
+}

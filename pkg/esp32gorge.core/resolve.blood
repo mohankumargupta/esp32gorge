@@ -1,0 +1,86 @@
+namespace esp32gorge.core
+
+// Stage 2 orchestration: resolve a parsed ESPF project into a SystemIR.
+// Each domain lives in its own resolver file; all share one ChipBoard and
+// report every problem through `Ledger`.
+
+fn validate_attributes(project: RawESP32Project) needs { Ledger } {
+    let s: u64 = 0
+    while s < project.sections.len() {
+        let section = project.sections[s]
+        let i: u64 = 0
+        while i < section.elements.len() {
+            let el = section.elements[i]
+            if attr_shape_error(el) is .Some(err) {
+                Ledger.emit_error(
+                    err.span,
+                    ResolveErrorKind.AttributeShape,
+                    "attribute '${err.name}' has an invalid shape on <${el.tag}>",
+                )
+            }
+            i = i + 1
+        }
+        s = s + 1
+    }
+}
+
+fn report_services(project: RawESP32Project) needs { Ledger } {
+    let idx = section_index(project, "services")
+    let .Some(si) = idx else { return }
+    let section = project.sections[si]
+    let i: u64 = 0
+    while i < section.elements.len() {
+        let el = section.elements[i]
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.UnknownTag,
+            "services are not supported yet: <${el.tag}>",
+        )
+        i = i + 1
+    }
+}
+
+pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR needs { Ledger } {
+    let policy = resolve_policy(project, subs)
+    validate_attributes(project)
+    report_services(project)
+
+    let chip = policy.chip.clone()
+    let ir = SystemIR.empty(move policy)
+    if chip.len() == 0 {
+        return ir
+    }
+    let maybe_board = ChipBoard.new(chip)
+    let .Some(board) = maybe_board else {
+        Ledger.emit_error(
+            SpanId { id: 0u32 },
+            ResolveErrorKind.UnknownChip,
+            "chip '${chip}' is not in the chip catalog",
+        )
+        return ir
+    }
+
+    resolve_gpio(project, subs, mut board, mut ir)
+    resolve_buses(project, subs, mut board, mut ir)
+    resolve_devices(project, subs, mut board, mut ir)
+    ir
+}
+
+// One-call helper for backends and the CLI: runs `resolve` inside a local
+// `LedgerCollect` scope and returns both the SystemIR and all diagnostics.
+@derive(std.Eq, std.Show)
+pub struct ResolveOutcome {
+    pub ir: SystemIR,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+pub fn resolve_project(project: RawESP32Project, subs: SubstitutionMap) -> ResolveOutcome {
+    let store = ledger_store_new()
+    let outcome = provide { LedgerCollect(store) } {
+        let ir = resolve(project, subs)
+        let diagnostics = LedgerRead.diagnostics()
+        ResolveOutcome { ir: ir, diagnostics: diagnostics }
+    }
+    ledger_store_release(move store)
+    outcome
+}

@@ -8,6 +8,9 @@ generate:
     minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/chips.blood.j2 {{justfile_directory()}}/data/chips.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/chips.blood
     minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/esp-generate-options.blood.j2 {{justfile_directory()}}/data/esp-generate-options.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/esp-generate-options.blood
     minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/drivers.blood.j2 {{justfile_directory()}}/data/drivers/manifest.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/drivers.blood
+    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/drivers_core.blood.j2 {{justfile_directory()}}/data/drivers_core.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/drivers_core.blood
+    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/esphal_targets.blood.j2 {{justfile_directory()}}/data/esphal_targets.toml -o {{justfile_directory()}}/pkg/esp32gorge.backend.esphal/targets.blood
+    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/drivers_esphal.blood.j2 {{justfile_directory()}}/data/drivers_esphal.toml -o {{justfile_directory()}}/pkg/esp32gorge.backend.esphal/drivers_esphal.blood
 
 generate-check:
     @tmp="$(mktemp -d)"; status=0; \
@@ -22,6 +25,9 @@ generate-check:
     check_gen templates/chips.blood.j2 data/chips.toml pkg/esp32gorge.core/chips.blood || status=1; \
     check_gen templates/esp-generate-options.blood.j2 data/esp-generate-options.toml pkg/esp32gorge.core/esp-generate-options.blood || status=1; \
     check_gen templates/drivers.blood.j2 data/drivers/manifest.toml pkg/esp32gorge.core/drivers.blood || status=1; \
+    check_gen templates/drivers_core.blood.j2 data/drivers_core.toml pkg/esp32gorge.core/drivers_core.blood || status=1; \
+    check_gen templates/esphal_targets.blood.j2 data/esphal_targets.toml pkg/esp32gorge.backend.esphal/targets.blood || status=1; \
+    check_gen templates/drivers_esphal.blood.j2 data/drivers_esphal.toml pkg/esp32gorge.backend.esphal/drivers_esphal.blood || status=1; \
     rm -rf "$tmp"; exit $status
 
 check:

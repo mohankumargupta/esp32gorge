@@ -7,19 +7,46 @@ pub struct ChipSpec {
     pub name: str,
 }
 
-@derive(std.Eq, std.Show)
-pub struct ChipPeripheralCount {
-    pub name: str,
-    pub count: u8,
+@derive(Copy, std.Eq, std.Show)
+pub enum BlockKind {
+    Uart,
+    I2c,
+    Spi,
+    Ledc,
+    Dma,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub struct PeripheralId {
+    pub kind: BlockKind,
+    pub index: u8,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub struct PeripheralBlock {
+    pub id: PeripheralId,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub struct PinCaps {
+    pub pin: u8,
+    pub input_only: bool,
+    pub strapping: bool,
+    pub flash_reserved: bool,
+    pub psram_reserved: bool,
+    pub adc1_channel: Option<u8>,
+    pub adc2_channel: Option<u8>,
+    pub rtc: bool,
 }
 
 @derive(std.Eq, std.Show)
 pub struct ChipCapabilities {
     pub name: str,
     pub gpio_pins: Vec<u8>,
-    pub strapping_pins: Vec<u8>,
-    pub reserved_pins: Vec<u8>,
-    pub peripheral_counts: Vec<ChipPeripheralCount>,
+    pub pin_caps: Vec<PinCaps>,
+    pub peripheral_blocks: Vec<PeripheralBlock>,
+    pub ledc_timers: u8,
+    pub ledc_channels: u8,
 }
 
 pub const CHIPS: Vec<str> = [
@@ -37,16 +64,34 @@ const CHIP_SPECS: Vec<ChipSpec> = [
 const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
 {% for chip in chips.available %}
 {% if chip in chip_capabilities %}
+{% set caps = chip_capabilities[chip] %}
     ChipCapabilities {
         name: "{{ chip }}",
-        gpio_pins: [{% for pin in chip_capabilities[chip].gpio_pins %}{{ pin }}{% if not loop.last %}, {% endif %}{% endfor %}],
-        strapping_pins: [{% for pin in chip_capabilities[chip].strapping_pins %}{{ pin }}{% if not loop.last %}, {% endif %}{% endfor %}],
-        reserved_pins: [{% for pin in chip_capabilities[chip].reserved_pins %}{{ pin }}{% if not loop.last %}, {% endif %}{% endfor %}],
-        peripheral_counts: [
-{% for item in chip_capabilities[chip].peripheral_counts %}
-            ChipPeripheralCount { name: "{{ item.name }}", count: {{ item.count }} },
+        gpio_pins: [{% for pin in caps.gpio_pins %}{{ pin }}{% if not loop.last %}, {% endif %}{% endfor %}],
+        pin_caps: [
+{% for pin in caps.gpio_pins %}
+{% set ns = namespace(adc1=-1, adc2=-1) %}
+{% for a in caps.adc1_pins %}{% if a.pin == pin %}{% set ns.adc1 = a.channel %}{% endif %}{% endfor %}
+{% for a in caps.adc2_pins %}{% if a.pin == pin %}{% set ns.adc2 = a.channel %}{% endif %}{% endfor %}
+            PinCaps {
+                pin: {{ pin }},
+                input_only: {% if pin in caps.input_only_pins %}true{% else %}false{% endif %},
+                strapping: {% if pin in caps.strapping_pins %}true{% else %}false{% endif %},
+                flash_reserved: {% if pin in caps.reserved_pins %}true{% else %}false{% endif %},
+                psram_reserved: {% if pin in caps.psram_pins %}true{% else %}false{% endif %},
+                adc1_channel: {% if ns.adc1 >= 0 %}Option.Some({{ ns.adc1 }}){% else %}Option.None{% endif %},
+                adc2_channel: {% if ns.adc2 >= 0 %}Option.Some({{ ns.adc2 }}){% else %}Option.None{% endif %},
+                rtc: {% if pin in caps.rtc_pins %}true{% else %}false{% endif %},
+            },
 {% endfor %}
         ],
+        peripheral_blocks: [
+{% for b in caps.peripheral_blocks %}
+            PeripheralBlock { id: PeripheralId { kind: BlockKind.{{ b.kind | capitalize }}, index: {{ b.index }} } },
+{% endfor %}
+        ],
+        ledc_timers: {{ caps.ledc_timers }},
+        ledc_channels: {{ caps.ledc_channels }},
     },
 {% endif %}
 {% endfor %}

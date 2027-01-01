@@ -1,0 +1,24 @@
+// Generated from data/esphal_targets.toml by `just generate`. Do not edit by hand.
+
+namespace esp32gorge.backend.esphal
+
+@derive(std.Eq, std.Show)
+pub struct EspHalTarget {
+    pub chip: str,
+    pub triple: str,
+    pub runner: str,
+}
+
+pub const ESP_HAL_VERSION: str = "{{ hal.version }}"
+pub const RUST_VERSION: str = "{{ build.rust_version }}"
+pub const EDITION: str = "{{ build.edition }}"
+
+pub const ESP_HAL_TARGETS: Vec<EspHalTarget> = [
+{% for name in targets %}
+    EspHalTarget {
+        chip: "{{ name }}",
+        triple: "{{ targets[name].triple }}",
+        runner: "{{ targets[name].runner }}",
+    },
+{% endfor %}
+]

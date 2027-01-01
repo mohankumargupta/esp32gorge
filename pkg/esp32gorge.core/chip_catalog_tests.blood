@@ -1,0 +1,49 @@
+namespace esp32gorge.core
+
+test "loads generated pin capability masks for esp32c3" {
+    assert chip_has_gpio("esp32c3", 0u8)
+    assert chip_has_gpio("esp32c3", 21u8)
+    assert !chip_has_gpio("esp32c3", 22u8)
+    assert !chip_has_gpio("esp32s3", 0u8)
+
+    let pin8 = chip_pin_caps("esp32c3", 8u8).get()?
+    assert pin8.strapping
+    assert !pin8.flash_reserved
+    assert !pin8.input_only
+
+    let pin11 = chip_pin_caps("esp32c3", 11u8).get()?
+    assert pin11.flash_reserved
+
+    let pin4 = chip_pin_caps("esp32c3", 4u8).get()?
+    assert pin4.adc1_channel == Option.Some(4u8)
+    assert pin4.adc2_channel == Option.None
+
+    let pin5 = chip_pin_caps("esp32c3", 5u8).get()?
+    assert pin5.adc1_channel == Option.None
+}
+
+test "loads generated pin capability masks for esp32c6" {
+    let pin6 = chip_pin_caps("esp32c6", 6u8).get()?
+    assert pin6.adc1_channel == Option.Some(6u8)
+
+    let pin24 = chip_pin_caps("esp32c6", 24u8).get()?
+    assert pin24.flash_reserved
+
+    let pin4 = chip_pin_caps("esp32c6", 4u8).get()?
+    assert pin4.strapping
+}
+
+test "generates concrete peripheral blocks and LEDC counts" {
+    assert chip_peripheral_count("esp32c3", BlockKind.Uart) == 2u8
+    assert chip_peripheral_count("esp32c3", BlockKind.I2c) == 1u8
+    assert chip_peripheral_count("esp32c3", BlockKind.Spi) == 1u8
+    assert chip_peripheral_count("esp32c3", BlockKind.Ledc) == 1u8
+    assert chip_peripheral_count("esp32c3", BlockKind.Dma) == 3u8
+
+    let caps = chip_capabilities("esp32c3").get()?
+    assert caps.ledc_timers == 4u8
+    assert caps.ledc_channels == 6u8
+
+    let ids = chip_peripheral_ids("esp32c3")
+    assert ids.len() == 8
+}

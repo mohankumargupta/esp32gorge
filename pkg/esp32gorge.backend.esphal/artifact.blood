@@ -1,0 +1,21 @@
+namespace esp32gorge.backend.esphal
+
+// One generated file inside the build directory.
+
+@derive(std.Eq, std.Show)
+pub struct Artifact {
+    pub path: str,
+    pub content: str,
+}
+
+pub fn Artifact.new(path: str, content: str) -> Artifact {
+    Artifact { path: path.clone(), content: content.clone() }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum LowerError {
+    UnknownTarget,
+    UnsupportedComponent,
+    InitCycle,
+    CargoConflict,
+}

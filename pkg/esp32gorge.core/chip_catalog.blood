@@ -1,0 +1,65 @@
+namespace esp32gorge.core
+
+// Accessors over the generated chip capability catalog (chips.blood).
+
+pub fn chip_capabilities(name: str) -> Option<ChipCapabilities> {
+    let i: u64 = 0
+    while i < CHIP_CAPABILITIES.len() {
+        if CHIP_CAPABILITIES[i].name == name {
+            return Option.Some(CHIP_CAPABILITIES[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn chip_pin_caps(name: str, pin: u8) -> Option<PinCaps> {
+    let i: u64 = 0
+    while i < CHIP_CAPABILITIES.len() {
+        if CHIP_CAPABILITIES[i].name == name {
+            let caps = CHIP_CAPABILITIES[i]
+            let j: u64 = 0
+            while j < caps.pin_caps.len() {
+                if caps.pin_caps[j].pin == pin {
+                    return Option.Some(caps.pin_caps[j])
+                }
+                j = j + 1
+            }
+            return Option.None
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn chip_has_gpio(name: str, pin: u8) -> bool {
+    if chip_pin_caps(name, pin) is .Some(caps) {
+        return caps.pin == pin
+    }
+    false
+}
+
+pub fn chip_peripheral_ids(name: str) -> Vec<PeripheralId> {
+    let ids: Vec<PeripheralId> = []
+    let i: u64 = 0
+    while i < CHIP_CAPABILITIES.len() {
+        if CHIP_CAPABILITIES[i].name == name {
+            for block in CHIP_CAPABILITIES[i].peripheral_blocks {
+                ids.push(block.id)
+            }
+            return ids
+        }
+        i = i + 1
+    }
+    ids
+}
+
+pub fn chip_peripheral_count(name: str, kind: BlockKind) -> u8 {
+    let count: u8 = 0
+    for id in chip_peripheral_ids(name) {
+        if id.kind == kind {
+            count = count + 1
+        }
+    }
+    count
+}

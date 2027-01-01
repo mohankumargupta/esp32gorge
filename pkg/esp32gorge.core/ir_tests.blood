@@ -1,0 +1,11 @@
+namespace esp32gorge.core
+
+test "identifier safety rejects keywords, reserved prefixes, and bad characters" {
+    assert identifier_error("status_led").is_none()
+    assert identifier_error("_ok2").is_none()
+    assert identifier_error("__gorge_pin").is_some()
+    assert identifier_error("match").is_some()
+    assert identifier_error("4led").is_some()
+    assert identifier_error("bad-name").is_some()
+    assert identifier_error("").is_some()
+}

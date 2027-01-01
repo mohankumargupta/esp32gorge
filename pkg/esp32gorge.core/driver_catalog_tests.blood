@@ -1,0 +1,31 @@
+namespace esp32gorge.core
+
+test "driver contracts carry bus, addresses, and mode flags" {
+    let tmp102 = driver_contract(DriverKind.Tmp102).get()?
+    assert tmp102.tag == "tmp102"
+    assert tmp102.bus == BusKind.I2c
+    assert tmp102.addresses == [72u8, 73u8, 74u8, 75u8]
+    assert tmp102.blocking
+    assert tmp102.async
+    assert !tmp102.requires_cs
+
+    let bq = driver_contract(DriverKind.Bq27220).get()?
+    assert bq.addresses == [85u8]
+    assert !bq.blocking
+    assert bq.async
+
+    let tmp123 = driver_contract(DriverKind.Tmp123).get()?
+    assert tmp123.bus == BusKind.Spi
+    assert tmp123.requires_cs
+    assert tmp123.addresses == []
+
+    let mhz = driver_contract(DriverKind.Mhz19b).get()?
+    assert mhz.bus == BusKind.Uart
+}
+
+test "maps device tags to DriverKind" {
+    assert driver_kind_for_tag("tmp102") == Option.Some(DriverKind.Tmp102)
+    assert driver_kind_for_tag("mhz19b") == Option.Some(DriverKind.Mhz19b)
+    assert driver_kind_for_tag("missing") == Option.None
+    assert driver_contracts().len() == 6
+}

@@ -74,7 +74,7 @@ Use these where they fit. Do not make them a rewrite goal on their own.
 
 ### Arch 3: linear tokens for Stage 2
 
-Blood has `linear`, `move`, and `@sealed` (added in 0.0.29). `@sealed` seals a `struct`, `trait`, or non-extern `service` to its home package: other packages cannot construct, update, or destructure it, impl a sealed trait, or provide a layer for a sealed service. A `linear` type is consumed once, and its construction is always sealed to the home package.
+Blood has `linear`, `move`, and `@sealed` (added in 0.0.29). `@sealed` seals a `struct`, `trait`, or non-extern `service` to its home package: other packages cannot construct, update, or destructure it, impl a sealed trait, or provide a layer for a sealed service. A `pub linear struct` / `pub linear enum` type is consumed once, and its construction is always sealed to the home package.
 
 More important: linear types prove things about Blood code. They cannot prove
 things about user input. Whether a pin is claimed twice depends on the

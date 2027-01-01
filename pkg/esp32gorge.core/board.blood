@@ -1,0 +1,315 @@
+namespace esp32gorge.core
+
+// Linear ownership tokens and O(1) claim checks for one chip's hardware.
+// Tokens are `pub linear struct`: construction is sealed to this package and
+// a token must be consumed exactly once (moved into a peripheral or device).
+
+@derive(Copy, std.Eq, std.Show)
+pub enum PinCap {
+    Input,
+    Output,
+    InputOutput,
+    Adc1,
+    Adc2,
+}
+
+pub linear struct PinToken {
+    pin: u8,
+}
+
+pub linear struct BlockToken {
+    block: PeripheralId,
+}
+
+pub linear struct DmaToken {
+    channel: u8,
+}
+
+pub linear struct LedcTimerToken {
+    timer: u8,
+}
+
+pub linear struct ChannelToken {
+    channel: u8,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub struct BusRef {
+    pub kind: BlockKind,
+    pub index: u8,
+}
+
+pub struct LedcTokens {
+    pub timers: Vec<LedcTimerToken>,
+    pub channels: Vec<ChannelToken>,
+}
+
+pub struct ChipBoard {
+    pub chip: str,
+    pub capabilities: ChipCapabilities,
+    pub used_pins: u64,
+    pub used_blocks: u64,
+    pub used_dma: u64,
+    pub used_channels: u64,
+}
+
+pub fn ChipBoard.new(chip: str) -> Option<ChipBoard> {
+    if chip_capabilities(chip) is .Some(caps) {
+        let name = caps.name.clone()
+        return Option.Some(ChipBoard {
+            chip: name,
+            capabilities: caps,
+            used_pins: 0u64,
+            used_blocks: 0u64,
+            used_dma: 0u64,
+            used_channels: 0u64,
+        })
+    }
+    Option.None
+}
+
+fn pin_caps_for(board: ChipBoard, pin: u8) -> Option<PinCaps> {
+    let i: u64 = 0
+    while i < board.capabilities.pin_caps.len() {
+        let caps = board.capabilities.pin_caps[i]
+        if caps.pin == pin {
+            return Option.Some(caps)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn ChipBoard.claim_pin(
+    mut board: ChipBoard,
+    pin: u8,
+    cap: PinCap,
+    span: SpanId,
+) -> Option<PinToken> needs { Ledger } {
+    if pin_caps_for(board, pin) is .Some(info) {
+        if info.flash_reserved {
+            Ledger.emit_error(
+                span,
+                ResolveErrorKind.PinFlashReserved,
+                "pin ${pin} is reserved for SPI flash on ${board.chip}",
+            )
+            return Option.None
+        }
+        if info.psram_reserved {
+            Ledger.emit_error(
+                span,
+                ResolveErrorKind.PinPsramReserved,
+                "pin ${pin} is reserved for PSRAM on ${board.chip}",
+            )
+            return Option.None
+        }
+        if info.input_only && (cap == PinCap.Output || cap == PinCap.InputOutput) {
+            Ledger.emit_error(
+                span,
+                ResolveErrorKind.PinInputOnly,
+                "pin ${pin} is input-only on ${board.chip}",
+            )
+            return Option.None
+        }
+        if cap == PinCap.Adc1 && info.adc1_channel.is_none() {
+            Ledger.emit_error(
+                span,
+                ResolveErrorKind.PinCapabilityMismatch,
+                "pin ${pin} has no ADC1 channel on ${board.chip}",
+            )
+            return Option.None
+        }
+        if cap == PinCap.Adc2 && info.adc2_channel.is_none() {
+            Ledger.emit_error(
+                span,
+                ResolveErrorKind.PinCapabilityMismatch,
+                "pin ${pin} has no ADC2 channel on ${board.chip}",
+            )
+            return Option.None
+        }
+        let mask = 1u64 << pin.to_u64()
+        if (board.used_pins & mask) != 0u64 {
+            Ledger.emit_error(
+                span,
+                ResolveErrorKind.PinConflict,
+                "pin ${pin} is already claimed on ${board.chip}",
+            )
+            return Option.None
+        }
+        board.used_pins = board.used_pins | mask
+        if info.strapping {
+            Ledger.emit_warning(span, "pin ${pin} is a strapping pin on ${board.chip}")
+        }
+        return Option.Some(PinToken { pin: pin })
+    }
+    Ledger.emit_error(
+        span,
+        ResolveErrorKind.PinOutOfRange,
+        "pin ${pin} is not available on ${board.chip}",
+    )
+    Option.None
+}
+
+pub fn ChipBoard.claim_block(
+    mut board: ChipBoard,
+    kind: BlockKind,
+    span: SpanId,
+) -> Option<BlockToken> needs { Ledger } {
+    let i: u64 = 0
+    while i < board.capabilities.peripheral_blocks.len() {
+        let block = board.capabilities.peripheral_blocks[i]
+        if block.id.kind == kind {
+            let mask = 1u64 << i
+            if (board.used_blocks & mask) == 0u64 {
+                board.used_blocks = board.used_blocks | mask
+                return Option.Some(BlockToken { block: block.id })
+            }
+        }
+        i = i + 1
+    }
+    Ledger.emit_error(
+        span,
+        ResolveErrorKind.PeripheralExhausted,
+        "no free ${kind} peripheral on ${board.chip}",
+    )
+    Option.None
+}
+
+pub fn ChipBoard.claim_block_at(
+    mut board: ChipBoard,
+    kind: BlockKind,
+    index: u8,
+    span: SpanId,
+) -> Option<BlockToken> needs { Ledger } {
+    let i: u64 = 0
+    while i < board.capabilities.peripheral_blocks.len() {
+        let id = board.capabilities.peripheral_blocks[i].id
+        if id.kind == kind && id.index == index {
+            let mask = 1u64 << i
+            if (board.used_blocks & mask) != 0u64 {
+                Ledger.emit_error(
+                    span,
+                    ResolveErrorKind.PeripheralConflict,
+                    "${kind}${index} is already claimed on ${board.chip}",
+                )
+                return Option.None
+            }
+            board.used_blocks = board.used_blocks | mask
+            return Option.Some(BlockToken { block: id })
+        }
+        i = i + 1
+    }
+    Ledger.emit_error(
+        span,
+        ResolveErrorKind.PeripheralExhausted,
+        "${kind}${index} does not exist on ${board.chip}",
+    )
+    Option.None
+}
+
+pub fn ChipBoard.claim_dma(mut board: ChipBoard, span: SpanId) -> Option<DmaToken> needs { Ledger } {
+    let slot: u64 = 0
+    let i: u64 = 0
+    while i < board.capabilities.peripheral_blocks.len() {
+        if board.capabilities.peripheral_blocks[i].id.kind == BlockKind.Dma {
+            let mask = 1u64 << slot
+            if (board.used_dma & mask) == 0u64 {
+                board.used_dma = board.used_dma | mask
+                return Option.Some(DmaToken { channel: slot.to_u8() })
+            }
+            slot = slot + 1
+        }
+        i = i + 1
+    }
+    Ledger.emit_error(
+        span,
+        ResolveErrorKind.DmaExhausted,
+        "all DMA channels are claimed on ${board.chip}",
+    )
+    Option.None
+}
+
+pub fn ChipBoard.claim_channel(mut board: ChipBoard, span: SpanId) -> Option<ChannelToken> needs { Ledger } {
+    let channel: u8 = 0
+    while channel < board.capabilities.ledc_channels {
+        let mask = 1u64 << channel.to_u64()
+        if (board.used_channels & mask) == 0u64 {
+            board.used_channels = board.used_channels | mask
+            return Option.Some(ChannelToken { channel: channel })
+        }
+        channel = channel + 1
+    }
+    Ledger.emit_error(
+        span,
+        ResolveErrorKind.ChannelExhausted,
+        "all LEDC channels are claimed on ${board.chip}",
+    )
+    Option.None
+}
+
+// Consume a block token and keep only copyable bus identity.
+pub fn BlockToken.into_shared(move block: BlockToken) -> BusRef {
+    let BlockToken { block: id } = move block
+    BusRef { kind: id.kind, index: id.index }
+}
+
+// Consume an LEDC block token and split it into timer and channel sub-tokens.
+pub fn ChipBoard.split_ledc(
+    board: ChipBoard,
+    move block: BlockToken,
+    timers: u8,
+    channels: u8,
+    span: SpanId,
+) -> Option<LedcTokens> needs { Ledger } {
+    let BlockToken { block: id } = move block
+    if id.kind != BlockKind.Ledc {
+        Ledger.emit_error(
+            span,
+            ResolveErrorKind.PeripheralConflict,
+            "only an LEDC block can be split into timers and channels",
+        )
+        return Option.None
+    }
+    if timers > board.capabilities.ledc_timers || channels > board.capabilities.ledc_channels {
+        Ledger.emit_error(
+            span,
+            ResolveErrorKind.ChannelExhausted,
+            "LEDC supports ${board.capabilities.ledc_timers} timers and ${board.capabilities.ledc_channels} channels on ${board.chip}",
+        )
+        return Option.None
+    }
+    let timer_tokens: Vec<LedcTimerToken> = Vec.new_linear<LedcTimerToken>()
+    let t: u8 = 0
+    while t < timers {
+        timer_tokens.push_linear(LedcTimerToken { timer: t })
+        t = t + 1
+    }
+    let channel_tokens: Vec<ChannelToken> = Vec.new_linear<ChannelToken>()
+    let c: u8 = 0
+    while c < channels {
+        channel_tokens.push_linear(ChannelToken { channel: c })
+        c = c + 1
+    }
+    Option.Some(LedcTokens { timers: timer_tokens, channels: channel_tokens })
+}
+
+// Consuming helpers for callers that only need the claimed identity.
+pub fn PinToken.take(move token: PinToken) -> u8 {
+    let PinToken { pin: value } = move token
+    value
+}
+
+pub fn DmaToken.take(move token: DmaToken) -> u8 {
+    let DmaToken { channel: value } = move token
+    value
+}
+
+pub fn LedcTimerToken.take(move token: LedcTimerToken) -> u8 {
+    let LedcTimerToken { timer: value } = move token
+    value
+}
+
+pub fn ChannelToken.take(move token: ChannelToken) -> u8 {
+    let ChannelToken { channel: value } = move token
+    value
+}

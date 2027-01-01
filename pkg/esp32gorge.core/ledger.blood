@@ -1,0 +1,125 @@
+namespace esp32gorge.core
+
+// Multi-error diagnostic sink. Resolvers declare `needs { Ledger }` and report
+// every problem with its source span instead of aborting on the first failure.
+
+@derive(Copy, std.Eq, std.Show)
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ResolveErrorKind {
+    UnknownChip,
+    PinOutOfRange,
+    PinFlashReserved,
+    PinPsramReserved,
+    PinInputOnly,
+    PinCapabilityMismatch,
+    PinConflict,
+    PeripheralExhausted,
+    PeripheralConflict,
+    DmaExhausted,
+    ChannelExhausted,
+    MissingAttribute,
+    InvalidValue,
+    InvalidIdentifier,
+    DuplicateId,
+    AttributeShape,
+    MissingEnvVar,
+    UnknownRuntime,
+    UnknownConsole,
+    UnknownLogger,
+    UnknownPanic,
+    UnknownProfile,
+    PolicyConflict,
+    UnknownTag,
+    UnknownBus,
+    BusKindMismatch,
+    InvalidAddress,
+    UnsupportedDriverMode,
+    UartBusFull,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Diagnostic {
+    pub span: SpanId,
+    pub severity: Severity,
+    pub kind: Option<ResolveErrorKind>,
+    pub msg: str,
+}
+
+pub service Ledger {
+    fn emit_error(at: SpanId, kind: ResolveErrorKind, msg: str)
+    fn emit_warning(at: SpanId, msg: str)
+}
+
+// Read side of the collected diagnostics. Callers use it before `provide` ends.
+pub service LedgerRead {
+    fn diagnostics() -> Vec<Diagnostic>
+    fn error_count() -> u64
+    fn warning_count() -> u64
+}
+
+pub layer LedgerCollect(store: std.sync.Shared<std.sync.Mutex<Vec<Diagnostic>>>): Ledger, LedgerRead {
+    fn emit_error(at: SpanId, kind: ResolveErrorKind, msg: str) {
+        std.sync.Shared.with_mutex(store, |mut items| {
+            items.push(Diagnostic {
+                span: at,
+                severity: Severity.Error,
+                kind: Option.Some(kind),
+                msg: msg.clone(),
+            })
+        })
+    }
+
+    fn emit_warning(at: SpanId, msg: str) {
+        std.sync.Shared.with_mutex(store, |mut items| {
+            items.push(Diagnostic {
+                span: at,
+                severity: Severity.Warning,
+                kind: Option.None,
+                msg: msg.clone(),
+            })
+        })
+    }
+
+    fn diagnostics() -> Vec<Diagnostic> {
+        std.sync.Shared.with_mutex(store, |items| items.clone())
+    }
+
+    fn error_count() -> u64 {
+        std.sync.Shared.with_mutex(store, |items| {
+            let count: u64 = 0
+            for item in items {
+                if item.severity == Severity.Error {
+                    count = count + 1
+                }
+            }
+            count
+        })
+    }
+
+    fn warning_count() -> u64 {
+        std.sync.Shared.with_mutex(store, |items| {
+            let count: u64 = 0
+            for item in items {
+                if item.severity == Severity.Warning {
+                    count = count + 1
+                }
+            }
+            count
+        })
+    }
+}
+
+// Caller-owned diagnostic store for `provide { LedgerCollect(store) }`.
+pub fn ledger_store_new() -> std.sync.Shared<std.sync.Mutex<Vec<Diagnostic>>> {
+    let items: Vec<Diagnostic> = []
+    std.sync.Shared.new_mutex(move items)
+}
+
+pub fn ledger_store_release(move store: std.sync.Shared<std.sync.Mutex<Vec<Diagnostic>>>) {
+    std.sync.Shared.release_mutex(move store)
+}

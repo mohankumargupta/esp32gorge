@@ -1,0 +1,27 @@
+// Generated from data/drivers_esphal.toml by `just generate`. Do not edit by hand.
+
+namespace esp32gorge.backend.esphal
+
+@derive(std.Eq, std.Show)
+pub struct EspHalDriverSpec {
+    pub kind: esp32gorge.core.DriverKind,
+    pub crate_name: str,
+    pub version: str,
+    pub async_feature: str,
+    pub rust_type: str,
+    pub raw: bool,
+}
+
+pub const ESP_HAL_DRIVERS: Vec<EspHalDriverSpec> = [
+{% for name in drivers %}
+{% set d = drivers[name] %}
+    EspHalDriverSpec {
+        kind: esp32gorge.core.DriverKind.{{ name }},
+        crate_name: "{{ d.crate }}",
+        version: "{{ d.version }}",
+        async_feature: "{{ d.async_feature }}",
+        rust_type: "{{ d.rust_type }}",
+        raw: {% if d.raw %}true{% else %}false{% endif %},
+    },
+{% endfor %}
+]

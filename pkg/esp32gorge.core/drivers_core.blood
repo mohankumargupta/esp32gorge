@@ -1,0 +1,81 @@
+// Generated from data/drivers_core.toml by `just generate`. Do not edit by hand.
+
+namespace esp32gorge.core
+
+@derive(Copy, std.Eq, std.Show)
+pub enum DriverKind {
+    Tmp102,
+    Sht31,
+    Ads1115,
+    Bq27220,
+    Tmp123,
+    Mhz19b,
+}
+
+@derive(std.Eq, std.Show)
+pub struct DriverContract {
+    pub kind: DriverKind,
+    pub tag: str,
+    pub bus: BusKind,
+    pub addresses: Vec<u8>,
+    pub blocking: bool,
+    pub async: bool,
+    pub requires_cs: bool,
+}
+
+pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
+    DriverContract {
+        kind: DriverKind.Tmp102,
+        tag: "tmp102",
+        bus: BusKind.I2c,
+        addresses: [72, 73, 74, 75],
+        blocking: true,
+        async: true,
+        requires_cs: false,
+    },
+    DriverContract {
+        kind: DriverKind.Sht31,
+        tag: "sht31",
+        bus: BusKind.I2c,
+        addresses: [68, 69],
+        blocking: true,
+        async: false,
+        requires_cs: false,
+    },
+    DriverContract {
+        kind: DriverKind.Ads1115,
+        tag: "ads1115",
+        bus: BusKind.I2c,
+        addresses: [72, 73, 74, 75],
+        blocking: true,
+        async: true,
+        requires_cs: false,
+    },
+    DriverContract {
+        kind: DriverKind.Bq27220,
+        tag: "bq27220",
+        bus: BusKind.I2c,
+        addresses: [85],
+        blocking: false,
+        async: true,
+        requires_cs: false,
+    },
+    DriverContract {
+        kind: DriverKind.Tmp123,
+        tag: "tmp123",
+        bus: BusKind.Spi,
+        addresses: [],
+        blocking: true,
+        async: true,
+        requires_cs: true,
+    },
+    DriverContract {
+        kind: DriverKind.Mhz19b,
+        tag: "mhz19b",
+        bus: BusKind.Uart,
+        addresses: [],
+        blocking: true,
+        async: true,
+        requires_cs: false,
+    },
+]

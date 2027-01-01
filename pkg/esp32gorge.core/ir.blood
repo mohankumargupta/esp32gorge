@@ -1,0 +1,288 @@
+namespace esp32gorge.core
+
+// Unified backend-agnostic SystemIR: system policy, component arena,
+// dependency edges, and one unified list of Context exports.
+
+@derive(Copy, std.Eq, std.Show)
+pub struct NodeId {
+    pub id: u32,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ConsoleOutput {
+    None,
+    Uart,
+    UsbSerialJtag,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum LoggerFormat {
+    None,
+    Log,
+    Defmt,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum PanicHandler {
+    Backtrace,
+    Rtt,
+    Halt,
+}
+
+@derive(std.Eq, std.Show)
+pub struct ToolchainHints {
+    pub present: bool,
+    pub profile: Option<str>,
+    pub options: Vec<str>,
+}
+
+@derive(std.Eq, std.Show)
+pub struct SystemPolicy {
+    pub name: str,
+    pub chip: str,
+    pub runtime: ExecutionModel,
+    pub console: ConsoleOutput,
+    pub logger: LoggerFormat,
+    pub panic: PanicHandler,
+    pub alloc: bool,
+    pub hal_unstable: bool,
+    pub toolchain: ToolchainHints,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum GpioDirection {
+    Input,
+    Output,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum GpioRole {
+    Led,
+    Button,
+    Raw,
+}
+
+@derive(std.Eq, std.Show)
+pub struct GpioComponent {
+    pub id: str,
+    pub role: GpioRole,
+    pub pin: u8,
+    pub direction: GpioDirection,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
+pub struct BusComponent {
+    pub id: str,
+    pub bus: BusRef,
+    pub sda: Option<u8>,
+    pub scl: Option<u8>,
+    pub sck: Option<u8>,
+    pub mosi: Option<u8>,
+    pub miso: Option<u8>,
+    pub tx: Option<u8>,
+    pub rx: Option<u8>,
+    pub frequency_hz: Option<u32>,
+    pub baud_rate: Option<u32>,
+    pub spi_mode: Option<u8>,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
+pub struct BusDeviceComponent {
+    pub id: str,
+    pub kind: DriverKind,
+    pub bus_id: str,
+    pub address: Option<u8>,
+    pub cs: Option<u8>,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
+pub enum Component {
+    Gpio(GpioComponent),
+    I2cBus(BusComponent),
+    SpiBus(BusComponent),
+    UartBus(BusComponent),
+    BusDevice(BusDeviceComponent),
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub struct DepEdge {
+    pub from: NodeId,
+    pub to: NodeId,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ExportKind {
+    Gpio,
+    I2cBus,
+    SpiBus,
+    UartBus,
+    BusDevice,
+}
+
+@derive(std.Eq, std.Show)
+pub struct ContextExport {
+    pub id: str,
+    pub node: NodeId,
+    pub kind: ExportKind,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
+pub struct SystemIR {
+    pub policy: SystemPolicy,
+    pub components: Vec<Component>,
+    pub edges: Vec<DepEdge>,
+    pub exports: Vec<ContextExport>,
+}
+
+pub fn SystemIR.empty(move policy: SystemPolicy) -> SystemIR {
+    SystemIR {
+        policy: policy,
+        components: [],
+        edges: [],
+        exports: [],
+    }
+}
+
+pub fn SystemIR.push_component(mut ir: SystemIR, comp: Component) -> NodeId {
+    let node = NodeId { id: ir.components.len().to_u32() }
+    ir.components.push(comp.clone())
+    node
+}
+
+pub fn SystemIR.add_edge(mut ir: SystemIR, from: NodeId, to: NodeId) {
+    ir.edges.push(DepEdge { from: from, to: to })
+}
+
+pub fn SystemIR.add_export(mut ir: SystemIR, id: str, node: NodeId, kind: ExportKind, span: SpanId) {
+    ir.exports.push(ContextExport {
+        id: id.clone(),
+        node: node,
+        kind: kind,
+        span: span,
+    })
+}
+
+pub fn SystemIR.has_id(ir: SystemIR, id: str) -> bool {
+    let i: u64 = 0
+    while i < ir.exports.len() {
+        if ir.exports[i].id == id {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn SystemIR.find_bus(ir: SystemIR, id: str) -> Option<BusComponent> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.I2cBus(bus) => {
+                if bus.id == id {
+                    return Option.Some(bus)
+                }
+            }
+            Component.SpiBus(bus) => {
+                if bus.id == id {
+                    return Option.Some(bus)
+                }
+            }
+            Component.UartBus(bus) => {
+                if bus.id == id {
+                    return Option.Some(bus)
+                }
+            }
+            Component.Gpio(_) => {}
+            Component.BusDevice(_) => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn SystemIR.find_bus_node(ir: SystemIR, id: str) -> Option<NodeId> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.I2cBus(bus) => {
+                if bus.id == id {
+                    return Option.Some(NodeId { id: i.to_u32() })
+                }
+            }
+            Component.SpiBus(bus) => {
+                if bus.id == id {
+                    return Option.Some(NodeId { id: i.to_u32() })
+                }
+            }
+            Component.UartBus(bus) => {
+                if bus.id == id {
+                    return Option.Some(NodeId { id: i.to_u32() })
+                }
+            }
+            Component.Gpio(_) => {}
+            Component.BusDevice(_) => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+// Rust identifier safety. User ids become Rust field names, so they must be
+// valid identifiers and must never use the reserved `__gorge_*` prefix.
+pub fn is_rust_keyword(name: str) -> bool {
+    name == "as" || name == "break" || name == "const" || name == "continue"
+        || name == "crate" || name == "dyn" || name == "else" || name == "enum"
+        || name == "extern" || name == "false" || name == "fn" || name == "for"
+        || name == "if" || name == "impl" || name == "in" || name == "let"
+        || name == "loop" || name == "match" || name == "mod" || name == "move"
+        || name == "mut" || name == "pub" || name == "ref" || name == "return"
+        || name == "self" || name == "Self" || name == "static" || name == "struct"
+        || name == "super" || name == "trait" || name == "true" || name == "type"
+        || name == "unsafe" || name == "use" || name == "where" || name == "while"
+        || name == "async" || name == "await" || name == "abstract" || name == "become"
+        || name == "box" || name == "do" || name == "final" || name == "macro"
+        || name == "override" || name == "priv" || name == "try" || name == "typeof"
+        || name == "unsized" || name == "virtual" || name == "yield"
+}
+
+pub fn is_reserved_internal_name(name: str) -> bool {
+    name.starts_with("__gorge")
+}
+
+fn is_ident_start(b: u8) -> bool {
+    (b >= 0x41u8 && b <= 0x5Au8) || (b >= 0x61u8 && b <= 0x7Au8) || b == 0x5Fu8
+}
+
+fn is_ident_char(b: u8) -> bool {
+    is_ident_start(b) || (b >= 0x30u8 && b <= 0x39u8)
+}
+
+pub fn identifier_error(name: str) -> Option<str> {
+    if name.len() == 0 {
+        return Option.Some("identifier is empty")
+    }
+    if is_reserved_internal_name(name) {
+        return Option.Some("identifier '${name}' uses the reserved '__gorge' prefix")
+    }
+    if is_rust_keyword(name) {
+        return Option.Some("identifier '${name}' is a Rust keyword")
+    }
+    let i: u64 = 0
+    while i < name.len() {
+        let b = name.byte(i)
+        if i == 0 && !is_ident_start(b) {
+            return Option.Some("identifier '${name}' must start with a letter or '_'")
+        }
+        if !is_ident_char(b) {
+            return Option.Some("identifier '${name}' may contain only ASCII letters, digits, and '_'")
+        }
+        i = i + 1
+    }
+    Option.None
+}

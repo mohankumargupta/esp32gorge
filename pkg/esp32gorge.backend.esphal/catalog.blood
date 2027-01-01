@@ -1,0 +1,25 @@
+namespace esp32gorge.backend.esphal
+
+// Accessors over the generated esp-hal target and driver catalogs.
+
+pub fn esphal_target(chip: str) -> Option<EspHalTarget> {
+    let i: u64 = 0
+    while i < ESP_HAL_TARGETS.len() {
+        if ESP_HAL_TARGETS[i].chip == chip {
+            return Option.Some(ESP_HAL_TARGETS[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn esphal_driver(kind: esp32gorge.core.DriverKind) -> Option<EspHalDriverSpec> {
+    let i: u64 = 0
+    while i < ESP_HAL_DRIVERS.len() {
+        if ESP_HAL_DRIVERS[i].kind == kind {
+            return Option.Some(ESP_HAL_DRIVERS[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}

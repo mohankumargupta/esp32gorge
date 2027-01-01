@@ -1,0 +1,252 @@
+namespace esp32gorge.core
+
+// Resolves `# esp32gorge` system policy tags with conservative defaults.
+// `<esp-generate>` and `<options>` are optional escape hatches quarantined in
+// `ToolchainHints` and are still checked for contradictions.
+
+pub fn default_policy() -> SystemPolicy {
+    SystemPolicy {
+        name: "",
+        chip: "",
+        runtime: ExecutionModel.Blocking,
+        console: ConsoleOutput.None,
+        logger: LoggerFormat.None,
+        panic: PanicHandler.Backtrace,
+        alloc: false,
+        hal_unstable: false,
+        toolchain: ToolchainHints {
+            present: false,
+            profile: Option.None,
+            options: [],
+        },
+    }
+}
+
+fn parse_bool(text: str) -> Option<bool> {
+    if text == "true" {
+        Option.Some(true)
+    } else if text == "false" {
+        Option.Some(false)
+    } else {
+        Option.None
+    }
+}
+
+fn resolve_project_element(el: RawElement, subs: SubstitutionMap, mut policy: SystemPolicy) needs { Ledger } {
+    let name = required_attr(el, "name", subs)
+    if name is .Some(value) {
+        if is_valid_project_name(value) {
+            policy.name = value
+        } else {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidIdentifier,
+                "project name '${value}' is not valid; use ASCII letters, digits, '_' or '-' and start with a letter",
+            )
+        }
+    }
+
+    let chip = required_attr(el, "chip", subs)
+    if chip is .Some(value) {
+        policy.chip = value
+    }
+
+    let runtime = required_attr(el, "runtime", subs)
+    if runtime is .Some(value) {
+        if value == "blocking" {
+            policy.runtime = ExecutionModel.Blocking
+        } else if value == "async" || value == "embassy" {
+            policy.runtime = ExecutionModel.Async
+        } else {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.UnknownRuntime,
+                "unknown runtime '${value}'; expected 'blocking' or 'async'",
+            )
+        }
+    }
+}
+
+pub fn resolve_policy(project: RawESP32Project, subs: SubstitutionMap) -> SystemPolicy needs { Ledger } {
+    let policy = default_policy()
+    let idx = section_index(project, "esp32gorge")
+    let .Some(si) = idx else { return policy }
+    let section = project.sections[si]
+    let project_count: u64 = 0
+    let toolchain_span: SpanId = SpanId { id: 0u32 }
+
+    let i: u64 = 0
+    while i < section.elements.len() {
+        let el = section.elements[i]
+        if el.tag == "project" {
+            project_count = project_count + 1
+            if project_count > 1u64 {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "only one <project> element is allowed",
+                )
+            } else {
+                resolve_project_element(el, subs, mut policy)
+            }
+        } else if el.tag == "console" {
+            let output = required_attr(el, "output", subs)
+            if output is .Some(text) {
+                if text == "uart" {
+                    policy.console = ConsoleOutput.Uart
+                } else if text == "usb-serial-jtag" {
+                    policy.console = ConsoleOutput.UsbSerialJtag
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.UnknownConsole,
+                        "unknown console output '${text}'; expected 'uart' or 'usb-serial-jtag'",
+                    )
+                }
+            }
+        } else if el.tag == "logger" {
+            let format = required_attr(el, "format", subs)
+            if format is .Some(text) {
+                if text == "log" {
+                    policy.logger = LoggerFormat.Log
+                } else if text == "defmt" {
+                    policy.logger = LoggerFormat.Defmt
+                } else if text == "none" {
+                    policy.logger = LoggerFormat.None
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.UnknownLogger,
+                        "unknown logger format '${text}'; expected 'log', 'defmt', or 'none'",
+                    )
+                }
+            }
+        } else if el.tag == "panic" {
+            let handler = required_attr(el, "handler", subs)
+            if handler is .Some(text) {
+                if text == "backtrace" {
+                    policy.panic = PanicHandler.Backtrace
+                } else if text == "rtt" {
+                    policy.panic = PanicHandler.Rtt
+                } else if text == "halt" {
+                    policy.panic = PanicHandler.Halt
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.UnknownPanic,
+                        "unknown panic handler '${text}'; expected 'backtrace', 'rtt', or 'halt'",
+                    )
+                }
+            }
+        } else if el.tag == "memory" {
+            let alloc = required_attr(el, "alloc", subs)
+            if alloc is .Some(text) {
+                let parsed = parse_bool(text)
+                if parsed is .Some(value) {
+                    policy.alloc = value
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "memory alloc must be 'true' or 'false', not '${text}'",
+                    )
+                }
+            }
+        } else if el.tag == "hal" {
+            let unstable = required_attr(el, "unstable", subs)
+            if unstable is .Some(text) {
+                let parsed = parse_bool(text)
+                if parsed is .Some(value) {
+                    policy.hal_unstable = value
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "hal unstable must be 'true' or 'false', not '${text}'",
+                    )
+                }
+            }
+        } else if el.tag == "esp-generate" {
+            policy.toolchain.present = true
+            toolchain_span = el.span
+            let profile = required_attr(el, "profile", subs)
+            if profile is .Some(wanted) {
+                if canonical_profile_name(wanted) is .Some(canonical) {
+                    policy.toolchain.profile = Option.Some(canonical.clone())
+                    if profile_options(canonical) is .Some(options) {
+                        policy.toolchain.options = options
+                    }
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.UnknownProfile,
+                        "unknown esp-generate profile '${wanted}'",
+                    )
+                }
+            }
+        } else if el.tag == "options" {
+            policy.toolchain.present = true
+            for a in el.attributes {
+                if a.name == "option" {
+                    match expand_env(a.value, subs) {
+                        EnvExpansion.Literal => {
+                            let text = a.value.clone()
+                            if capability_for_option(text) is .None {
+                                Ledger.emit_error(
+                                    a.span,
+                                    ResolveErrorKind.InvalidValue,
+                                    "unknown toolchain option '${text}'",
+                                )
+                            } else {
+                                policy.toolchain.options.push(text)
+                            }
+                        }
+                        EnvExpansion.Resolved { value } => {
+                            if capability_for_option(value) is .None {
+                                Ledger.emit_error(
+                                    a.span,
+                                    ResolveErrorKind.InvalidValue,
+                                    "unknown toolchain option '${value}'",
+                                )
+                            } else {
+                                policy.toolchain.options.push(value)
+                            }
+                        }
+                        EnvExpansion.Missing { name: env_name } => {
+                            Ledger.emit_error(
+                                a.span,
+                                ResolveErrorKind.MissingEnvVar,
+                                "environment variable '${env_name}' is not set for attribute 'option'",
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.UnknownTag,
+                "unknown policy tag <${el.tag}> in # esp32gorge",
+            )
+        }
+        i = i + 1
+    }
+
+    // Cross-check the optional toolchain profile against the explicit runtime.
+    if policy.toolchain.present {
+        if policy.toolchain.profile is .Some(name) {
+            if profile_execution(name) is .Some(execution) {
+                if execution != policy.runtime {
+                    let wanted = if execution == ExecutionModel.Async { "async" } else { "blocking" }
+                    Ledger.emit_error(
+                        toolchain_span,
+                        ResolveErrorKind.PolicyConflict,
+                        "esp-generate profile '${name}' selects runtime '${wanted}', which conflicts with the project runtime; align <project runtime> or remove <esp-generate>",
+                    )
+                }
+            }
+        }
+    }
+
+    policy
+}
