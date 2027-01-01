@@ -32,6 +32,16 @@ pub fn emit_platform(
         out.push(imp)
         out.push("\n")
     }
+    let statics: Vec<str> = []
+    for em in emissions {
+        for decl in em.static_decls {
+            push_unique(mut statics, decl)
+        }
+    }
+    for decl in statics {
+        out.push(decl)
+        out.push("\n")
+    }
 
     if runtime == esp32gorge.core.ExecutionModel.Async {
         out.push("\npub(crate) async fn run(spawner: Spawner) -> ! {\n")
@@ -52,7 +62,7 @@ pub fn emit_platform(
         if node.stage == InitStage.RtosStart {
             out.push("\n    let timg0 = TimerGroup::new(peripherals.TIMG0);\n")
             out.push("    esp_rtos::start(timg0.timer0);\n")
-        } else if node.stage == InitStage.DeviceOrChannel {
+        } else if node.stage == InitStage.BusOrTimer || node.stage == InitStage.SharedBusCell || node.stage == InitStage.DeviceOrChannel {
             if find_emission_by_id(emissions, node.label) is .Some(em) {
                 for stmt in em.init_stmts {
                     out.push("    ")
@@ -73,7 +83,9 @@ pub fn emit_platform(
     let args: Vec<str> = []
     for em in emissions {
         if em.context_field is .Some(field) {
-            args.push("__gorge_${field.name}")
+            if field.rust_type.len() > 0 {
+                args.push("__gorge_${field.name}")
+            }
         }
     }
     let a: u64 = 0

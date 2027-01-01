@@ -492,3 +492,147 @@ test "Option<u8> renders as Some/None without sentinels" {
     assert rust_option_u8(Option.None) == "None"
     assert rust_option_u8(Option.Some(7u8)) == "Some(7)"
 }
+
+const SHARED_I2C_BLOCKING_SRC: str = r#"# esp32gorge
+<project name="shared_i2c" chip="esp32c3" runtime="blocking" />
+<esp-generate profile="minimal" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+<tmp102 id="temp_a" bus="$i2c0" address="0x48" />
+<tmp102 id="temp_b" bus="$i2c0" address="0x49" />
+# services
+"#
+
+const SHARED_I2C_ASYNC_SRC: str = r#"# esp32gorge
+<project name="shared_i2c_async" chip="esp32c3" runtime="async" />
+<esp-generate profile="async" />
+<console output="uart" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+<tmp102 id="temp_a" bus="$i2c0" address="0x48" />
+<tmp102 id="temp_b" bus="$i2c0" address="0x49" />
+# services
+"#
+
+const TMP123_SPI_SRC: str = r#"# esp32gorge
+<project name="tmp123_spi" chip="esp32c3" runtime="blocking" />
+<esp-generate profile="minimal" />
+<console output="uart" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" miso="gpio2" mode="0" frequency="1MHz" />
+# devices
+<tmp123 id="temp" bus="$spi2" cs="gpio7" />
+# services
+"#
+
+const MHZ19B_UART_SRC: str = r#"# esp32gorge
+<project name="mhz19b_uart" chip="esp32c3" runtime="blocking" />
+<esp-generate profile="minimal" />
+<console output="uart" />
+# peripherals
+<uart id="uart1" tx="gpio4" rx="gpio5" baud_rate="9600" />
+# devices
+<mhz19b id="co2" bus="$uart1" />
+# services
+"#
+
+test "shared blocking i2c snapshot uses RefCellDevice on one StaticCell bus" {
+    let ir = resolve_src(SHARED_I2C_BLOCKING_SRC)?
+    let artifacts = lower(ir)?
+    assert generated(artifacts, "src/platform.rs") == r##"use esp_hal::clock::CpuClock;
+
+use crate::{app, Context};
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+#[allow(non_upper_case_globals)]
+static __gorge_bus_i2c0: static_cell::StaticCell<core::cell::RefCell<esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();
+
+pub(crate) fn run() -> ! {
+    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
+    let peripherals = esp_hal::init(config);
+
+    esp_log::init_usb!(peripherals);
+    let __gorge_i2c0 = esp_hal::i2c::master::I2c::new(peripherals.I2C0, esp_hal::i2c::master::Config::default().with_frequency(esp_hal::time::Rate::from_hz(400000))).unwrap().with_sda(peripherals.GPIO6).with_scl(peripherals.GPIO7);
+    let __gorge_i2c0_bus = __gorge_bus_i2c0.init(core::cell::RefCell::new(__gorge_i2c0));
+    let __gorge_temp_a = tmp1x2::Tmp1x2::new(embedded_hal_bus::i2c::RefCellDevice::new(__gorge_i2c0_bus), tmp1x2::SlaveAddr::Default);
+    let __gorge_temp_b = tmp1x2::Tmp1x2::new(embedded_hal_bus::i2c::RefCellDevice::new(__gorge_i2c0_bus), tmp1x2::SlaveAddr::Alternative(false, true));
+
+    let __gorge_ctx = Context::new(__gorge_temp_a, __gorge_temp_b);
+    app::run(__gorge_ctx)
+}
+"##
+    assert generated(artifacts, "src/context.rs").contains("embedded_hal_bus::i2c::RefCellDevice<'static, esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>")
+}
+
+test "shared async i2c snapshot uses Mutex and I2cDevice" {
+    let ir = resolve_src(SHARED_I2C_ASYNC_SRC)?
+    let artifacts = lower(ir)?
+    assert generated(artifacts, "src/platform.rs") == r##"use embassy_executor::Spawner;
+use esp_hal::clock::CpuClock;
+use esp_hal::timer::timg::TimerGroup;
+
+use crate::{app, Context};
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+#[allow(non_upper_case_globals)]
+static __gorge_bus_i2c0: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>> = static_cell::StaticCell::new();
+
+pub(crate) async fn run(spawner: Spawner) -> ! {
+    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
+    let peripherals = esp_hal::init(config);
+
+    esp_log::init_uart!(peripherals);
+
+    let timg0 = TimerGroup::new(peripherals.TIMG0);
+    esp_rtos::start(timg0.timer0);
+    let __gorge_i2c0 = esp_hal::i2c::master::I2c::new(peripherals.I2C0, esp_hal::i2c::master::Config::default().with_frequency(esp_hal::time::Rate::from_hz(400000))).unwrap().with_sda(peripherals.GPIO6).with_scl(peripherals.GPIO7).into_async();
+    let __gorge_i2c0_bus = __gorge_bus_i2c0.init(embassy_sync::mutex::Mutex::new(__gorge_i2c0));
+    let __gorge_temp_a = tmp1x2::Tmp1x2::new(embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(__gorge_i2c0_bus), tmp1x2::SlaveAddr::Default);
+    let __gorge_temp_b = tmp1x2::Tmp1x2::new(embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(__gorge_i2c0_bus), tmp1x2::SlaveAddr::Alternative(false, true));
+
+    let _ = spawner;
+    let __gorge_ctx = Context::new(__gorge_temp_a, __gorge_temp_b);
+    app::run(__gorge_ctx).await
+}
+"##
+    assert generated(artifacts, "src/context.rs").contains("embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>")
+}
+
+test "raw driver modules are emitted only when referenced" {
+    let tmp_artifacts = lower(resolve_src(TMP123_SPI_SRC)?)?
+    assert generated(tmp_artifacts, "src/drivers/mod.rs") == "pub mod tmp123;\n"
+    assert generated(tmp_artifacts, "src/drivers/tmp123.rs").contains("pub trait Tmp123Bus")
+    assert generated(tmp_artifacts, "src/drivers/tmp123.rs").contains("pub fn read_temperature")
+    assert generated(tmp_artifacts, "src/drivers/mhz19b.rs") == ""
+    assert generated(tmp_artifacts, "src/lib.rs").contains("pub mod drivers;")
+
+    let mhz_artifacts = lower(resolve_src(MHZ19B_UART_SRC)?)?
+    assert generated(mhz_artifacts, "src/drivers/mod.rs") == "pub mod mhz19b;\n"
+    assert generated(mhz_artifacts, "src/drivers/mhz19b.rs").contains("pub fn read_co2")
+    assert generated(mhz_artifacts, "src/drivers/tmp123.rs") == ""
+
+    let minimal_artifacts = lower(resolve_src(MINIMAL_SRC)?)?
+    assert generated(minimal_artifacts, "src/drivers/mod.rs") == ""
+    assert !generated(minimal_artifacts, "src/lib.rs").contains("pub mod drivers;")
+}
+
+test "shared async i2c drivers use async wrappers and await config" {
+    let src = r#"# esp32gorge
+<project name="ads_async" chip="esp32c3" runtime="async" />
+<esp-generate profile="async" />
+<console output="uart" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+<ads1115 id="adc" bus="$i2c0" address="0x48" />
+<bq27220 id="gauge" bus="$i2c0" address="0x55" />
+# services
+"#
+    let artifacts = lower(resolve_src(src)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("embedded_ads111x::ADS111x::new(embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(__gorge_i2c0_bus), 72, embedded_ads111x::ADS111xConfig::default()).unwrap();")
+    assert platform.contains("let _ = __gorge_adc.write_config(None).await;")
+    assert platform.contains("bq27220_async::Bq27220::new(embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(__gorge_i2c0_bus), 85);")
+}

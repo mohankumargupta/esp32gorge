@@ -1,0 +1,48 @@
+namespace esp32gorge.backend.esphal
+
+// On-demand raw driver modules. Framing logic is shared; only the thin bus
+// trait and methods change between blocking and async.
+
+pub fn emit_raw_tmp123(runtime: esp32gorge.core.ExecutionModel) -> str {
+    let out: str = ""
+    out.push("// Raw SPI temperature sensor (TMP121/TMP123): 16-bit word, bits 15..3 hold\n")
+    out.push("// the temperature as 13-bit two's complement at 0.0625 C per count.\n")
+    out.push("#[allow(async_fn_in_trait)]\npub trait Tmp123Bus {\n    type Error;\n")
+    if is_async(runtime) {
+        out.push("    async fn read_bytes(&mut self, buf: &mut [u8]) -> Result<(), Self::Error>;\n")
+    } else {
+        out.push("    fn read_bytes(&mut self, buf: &mut [u8]) -> Result<(), Self::Error>;\n")
+    }
+    out.push("}\n")
+    if is_async(runtime) {
+        out.push("impl Tmp123Bus for esp_hal::spi::master::Spi<'static, esp_hal::Async> {\n    type Error = esp_hal::spi::Error;\n    async fn read_bytes(&mut self, buf: &mut [u8]) -> Result<(), Self::Error> {\n        self.transfer_in_place_async(buf).await\n    }\n}\n")
+        out.push("impl Tmp123Bus for embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::spi::master::Spi<'static, esp_hal::Async>, esp_hal::gpio::Output<'static>> {\n    type Error = embassy_embedded_hal::shared_bus::SpiDeviceError<esp_hal::spi::Error, core::convert::Infallible>;\n    async fn read_bytes(&mut self, buf: &mut [u8]) -> Result<(), Self::Error> {\n        embedded_hal_async::spi::SpiDevice::transaction(self, &mut [embedded_hal_async::spi::Operation::Read(buf)]).await\n    }\n}\n")
+    } else {
+        out.push("impl Tmp123Bus for esp_hal::spi::master::Spi<'static, esp_hal::Blocking> {\n    type Error = esp_hal::spi::Error;\n    fn read_bytes(&mut self, buf: &mut [u8]) -> Result<(), Self::Error> {\n        self.read(buf)\n    }\n}\n")
+        out.push("impl Tmp123Bus for embedded_hal_bus::spi::RefCellDevice<'static, esp_hal::spi::master::Spi<'static, esp_hal::Blocking>, esp_hal::gpio::Output<'static>, esp_hal::delay::Delay> {\n    type Error = embedded_hal_bus::spi::DeviceError<esp_hal::spi::Error, core::convert::Infallible>;\n    fn read_bytes(&mut self, buf: &mut [u8]) -> Result<(), Self::Error> {\n        embedded_hal::spi::SpiDevice::transaction(self, &mut [embedded_hal::spi::Operation::Read(buf)])\n    }\n}\n")
+    }
+    out.push("\npub struct Tmp123<B: Tmp123Bus> {\n    bus: B,\n    cs: Option<esp_hal::gpio::Output<'static>>,\n}\n\nimpl<B: Tmp123Bus> Tmp123<B> {\n    pub(crate) fn new(bus: B, cs: Option<esp_hal::gpio::Output<'static>>) -> Self {\n        Self { bus, cs }\n    }\n")
+    if is_async(runtime) {
+        out.push("    pub async fn read_raw(&mut self) -> Result<u16, B::Error> {\n        if let Some(cs) = &mut self.cs {\n            cs.set_low();\n        }\n        let mut buf = [0u8; 2];\n        let result = self.bus.read_bytes(&mut buf).await;\n        if let Some(cs) = &mut self.cs {\n            cs.set_high();\n        }\n        result?;\n        Ok(u16::from_be_bytes(buf))\n    }\n\n    pub async fn read_temperature(&mut self) -> Result<f32, B::Error> {\n        let word = self.read_raw().await?;\n        Ok((((word as i16) >> 3) as f32) * 0.0625)\n    }\n")
+    } else {
+        out.push("    pub fn read_raw(&mut self) -> Result<u16, B::Error> {\n        if let Some(cs) = &mut self.cs {\n            cs.set_low();\n        }\n        let mut buf = [0u8; 2];\n        let result = self.bus.read_bytes(&mut buf);\n        if let Some(cs) = &mut self.cs {\n            cs.set_high();\n        }\n        result?;\n        Ok(u16::from_be_bytes(buf))\n    }\n\n    pub fn read_temperature(&mut self) -> Result<f32, B::Error> {\n        let word = self.read_raw()?;\n        Ok((((word as i16) >> 3) as f32) * 0.0625)\n    }\n")
+    }
+    out.push("}\n")
+    out
+}
+
+pub fn emit_raw_mhz19b(runtime: esp32gorge.core.ExecutionModel) -> str {
+    let out: str = ""
+    out.push("// Raw UART CO2 sensor (MH-Z19B): 9600 baud 8N1, send a 9-byte read command\n")
+    out.push("// and read a 9-byte frame with the concentration in ppm.\n")
+    out.push("#[derive(Debug)]\npub enum Mhz19bError {\n    Tx(esp_hal::uart::TxError),\n    Rx(esp_hal::uart::RxError),\n    Frame,\n}\n\n")
+    let uart_type = uart_bus_type(runtime)
+    out.push("pub struct Mhz19b {\n    uart: ${uart_type},\n}\n\nimpl Mhz19b {\n    const READ_CO2: [u8; 9] = [0xFF, 0x01, 0x86, 0x00, 0x00, 0x00, 0x00, 0x00, 0x79];\n\n    pub(crate) fn new(uart: ${uart_type}) -> Self {\n        Self { uart }\n    }\n\n    fn checksum(frame: &[u8]) -> u8 {\n        let mut sum: u8 = 0;\n        let mut i = 1usize;\n        while i < 8 {\n            sum = sum.wrapping_add(frame[i]);\n            i += 1;\n        }\n        0u8.wrapping_sub(sum)\n    }\n\n    fn parse(frame: &[u8]) -> Result<u16, Mhz19bError> {\n        if frame[0] != 0xFF || frame[1] != 0x86 || frame[8] != Self::checksum(frame) {\n            return Err(Mhz19bError::Frame);\n        }\n        Ok(u16::from_be_bytes([frame[2], frame[3]]))\n    }\n")
+    if is_async(runtime) {
+        out.push("    pub async fn read_co2(&mut self) -> Result<u16, Mhz19bError> {\n        let mut sent = 0usize;\n        while sent < Self::READ_CO2.len() {\n            let n = self.uart.write_async(&Self::READ_CO2[sent..]).await.map_err(Mhz19bError::Tx)?;\n            sent += n;\n        }\n        self.uart.flush_async().await.map_err(Mhz19bError::Tx)?;\n        let mut frame = [0u8; 9];\n        let mut got = 0usize;\n        while got < frame.len() {\n            let n = self.uart.read_async(&mut frame[got..]).await.map_err(Mhz19bError::Rx)?;\n            got += n;\n        }\n        Self::parse(&frame)\n    }\n")
+    } else {
+        out.push("    pub fn read_co2(&mut self) -> Result<u16, Mhz19bError> {\n        let mut sent = 0usize;\n        while sent < Self::READ_CO2.len() {\n            let n = self.uart.write(&Self::READ_CO2[sent..]).map_err(Mhz19bError::Tx)?;\n            sent += n;\n        }\n        let mut frame = [0u8; 9];\n        let mut got = 0usize;\n        while got < frame.len() {\n            let n = self.uart.read(&mut frame[got..]).map_err(Mhz19bError::Rx)?;\n            got += n;\n        }\n        Self::parse(&frame)\n    }\n")
+    }
+    out.push("}\n")
+    out
+}

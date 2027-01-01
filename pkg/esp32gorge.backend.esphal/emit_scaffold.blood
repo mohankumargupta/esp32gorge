@@ -193,9 +193,13 @@ pub fn emit_clippy_toml() -> str {
     "stack-size-threshold = 1024\n"
 }
 
-pub fn emit_lib_rs(runtime: esp32gorge.core.ExecutionModel) -> str {
+pub fn emit_lib_rs(runtime: esp32gorge.core.ExecutionModel, has_drivers: bool) -> str {
     let out: str = ""
-    out.push("#![no_std]\n\nmod context;\nmod platform;\npub mod app;\n\npub use context::{Context, Delay};\n\n// Called by the generated binary entrypoint. The application talks to\n// Context/Delay instead of constructing runtime pieces itself.\n#[doc(hidden)]\n")
+    out.push("#![no_std]\n\nmod context;\nmod platform;\npub mod app;\n")
+    if has_drivers {
+        out.push("pub mod drivers;\n")
+    }
+    out.push("\npub use context::{Context, Delay};\n\n// Called by the generated binary entrypoint. The application talks to\n// Context/Delay instead of constructing runtime pieces itself.\n#[doc(hidden)]\n")
     if runtime == esp32gorge.core.ExecutionModel.Async {
         out.push("pub async fn __esp32gorge_entry(spawner: embassy_executor::Spawner) -> ! {\n    platform::run(spawner).await\n}\n")
     } else {

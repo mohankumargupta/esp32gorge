@@ -15,9 +15,11 @@ pub fn emit_context(runtime: esp32gorge.core.ExecutionModel, emissions: Vec<Comp
     let has_fields = false
     for em in emissions {
         if em.context_field is .Some(field) {
-            has_fields = true
-            if field.rust_type.contains("Input") || field.rust_type.contains("Output") {
-                has_gpio = true
+            if field.rust_type.len() > 0 {
+                has_fields = true
+                if field.rust_type.contains("Input") || field.rust_type.contains("Output") {
+                    has_gpio = true
+                }
             }
         }
     }
@@ -28,7 +30,9 @@ pub fn emit_context(runtime: esp32gorge.core.ExecutionModel, emissions: Vec<Comp
     out.push("\npub struct Context {\n    delay: Delay,\n")
     for em in emissions {
         if em.context_field is .Some(field) {
-            out.push("    ${field.name}: ${field.rust_type},\n")
+            if field.rust_type.len() > 0 {
+                out.push("    ${field.name}: ${field.rust_type},\n")
+            }
         }
     }
     out.push("}\n\nimpl Context {\n")
@@ -38,13 +42,17 @@ pub fn emit_context(runtime: esp32gorge.core.ExecutionModel, emissions: Vec<Comp
         out.push("    pub(crate) fn new(\n")
         for em in emissions {
             if em.context_field is .Some(field) {
-                out.push("        ${field.name}: ${field.rust_type},\n")
+                if field.rust_type.len() > 0 {
+                    out.push("        ${field.name}: ${field.rust_type},\n")
+                }
             }
         }
         out.push("    ) -> Self {\n        Self {\n            delay: Delay::new(),\n")
         for em in emissions {
             if em.context_field is .Some(field) {
-                out.push("            ${field.name},\n")
+                if field.rust_type.len() > 0 {
+                    out.push("            ${field.name},\n")
+                }
             }
         }
         out.push("        }\n    }\n")
@@ -52,7 +60,9 @@ pub fn emit_context(runtime: esp32gorge.core.ExecutionModel, emissions: Vec<Comp
     out.push("\n    pub fn delay(&self) -> &Delay {\n        &self.delay\n    }\n")
     for em in emissions {
         if em.context_field is .Some(field) {
-            out.push("\n    pub fn ${field.name}(&mut self) -> &mut ${field.rust_type} {\n        &mut self.${field.name}\n    }\n")
+            if field.rust_type.len() > 0 {
+                out.push("\n    pub fn ${field.name}(&mut self) -> &mut ${field.rust_type} {\n        &mut self.${field.name}\n    }\n")
+            }
         }
     }
     out.push("}\n")

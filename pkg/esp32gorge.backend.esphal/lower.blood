@@ -3,6 +3,38 @@ namespace esp32gorge.backend.esphal
 // Lowers a resolved SystemIR into a complete Rust crate as Vec<Artifact>.
 // Pure: no host IO, no template engine, no Cargo.toml patching.
 
+fn find_bus_node(
+    ir: esp32gorge.core.SystemIR,
+    nodes: Vec<u32>,
+    bus_id: str,
+) -> Option<u32> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            esp32gorge.core.Component.I2cBus(bus) => {
+                if bus.id == bus_id {
+                    return Option.Some(nodes[i])
+                }
+            }
+            esp32gorge.core.Component.SpiBus(bus) => {
+                if bus.id == bus_id {
+                    return Option.Some(nodes[i])
+                }
+            }
+            esp32gorge.core.Component.UartBus(bus) => {
+                if bus.id == bus_id {
+                    return Option.Some(nodes[i])
+                }
+            }
+            esp32gorge.core.Component.Gpio(_) => {}
+            esp32gorge.core.Component.BusDevice(_) => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
 pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact> fails { esp32gorge.core.LowerError } {
     let target = esphal_target(ir.policy.chip)
     let .Some(hal_target) = target else { fail esp32gorge.core.LowerError.UnknownTarget }
@@ -31,10 +63,48 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
             }
-            esp32gorge.core.Component.I2cBus(_) => { fail esp32gorge.core.LowerError.UnsupportedComponent }
-            esp32gorge.core.Component.SpiBus(_) => { fail esp32gorge.core.LowerError.UnsupportedComponent }
-            esp32gorge.core.Component.UartBus(_) => { fail esp32gorge.core.LowerError.UnsupportedComponent }
-            esp32gorge.core.Component.BusDevice(_) => { fail esp32gorge.core.LowerError.UnsupportedComponent }
+            esp32gorge.core.Component.I2cBus(bus) => {
+                let shared = bus_device_count(ir, bus.id) > 1u64
+                let id = bus.id.clone()
+                let emission = emit_i2c_bus(bus, shared, runtime)
+                emissions.push(emission)
+                let stage = if shared { InitStage.SharedBusCell } else { InitStage.BusOrTimer }
+                let node = dag.add_node(stage, id)
+                dag.add_edge(anchor, node)
+                comp_nodes.push(node)
+            }
+            esp32gorge.core.Component.SpiBus(bus) => {
+                let shared = bus_device_count(ir, bus.id) > 1u64
+                let id = bus.id.clone()
+                let emission = emit_spi_bus(bus, shared, runtime)
+                emissions.push(emission)
+                let stage = if shared { InitStage.SharedBusCell } else { InitStage.BusOrTimer }
+                let node = dag.add_node(stage, id)
+                dag.add_edge(anchor, node)
+                comp_nodes.push(node)
+            }
+            esp32gorge.core.Component.UartBus(bus) => {
+                let id = bus.id.clone()
+                let emission = emit_uart_bus(bus, runtime)
+                emissions.push(emission)
+                let node = dag.add_node(InitStage.BusOrTimer, id)
+                dag.add_edge(anchor, node)
+                comp_nodes.push(node)
+            }
+            esp32gorge.core.Component.BusDevice(device) => {
+                let shared = bus_device_count(ir, device.bus_id) > 1u64
+                let id = device.id.clone()
+                let bus_id = device.bus_id.clone()
+                let emission = emit_bus_device(device, bus_id, shared, runtime)
+                emissions.push(emission)
+                let node = dag.add_node(InitStage.DeviceOrChannel, id)
+                dag.add_edge(anchor, node)
+                let maybe_bus = find_bus_node(ir, comp_nodes, bus_id)
+                if maybe_bus is .Some(bus_node) {
+                    dag.add_edge(bus_node, node)
+                }
+                comp_nodes.push(node)
+            }
         }
         i = i + 1
     }
@@ -64,7 +134,33 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
         e = e + 1
     }
 
+    let extra_files: Vec<esp32gorge.core.Artifact> = []
+    let driver_modules: Vec<str> = []
+    let ei: u64 = 0
+    while ei < emissions.len() {
+        for extra in emissions[ei].extra_files {
+            let path = extra.path.clone()
+            let seen = false
+            let x: u64 = 0
+            while x < extra_files.len() {
+                if extra_files[x].path == path {
+                    seen = true
+                }
+                x = x + 1
+            }
+            if !seen {
+                if path.starts_with("src/drivers/") && path.ends_with(".rs") {
+                    let name = path[12..path.len() - 3].clone()
+                    push_unique(mut driver_modules, name)
+                }
+                extra_files.push(extra.clone())
+            }
+        }
+        ei = ei + 1
+    }
+
     let artifacts: Vec<esp32gorge.core.Artifact> = []
+    let has_drivers = extra_files.len() > 0
     artifacts.push(esp32gorge.core.Artifact.new("Cargo.toml", emit_cargo_toml(ir.policy, deps)))
     artifacts.push(esp32gorge.core.Artifact.new(".cargo/config.toml", emit_cargo_config(hal_target)))
     artifacts.push(esp32gorge.core.Artifact.new(".cargo/esp-config.toml", emit_esp_config()))
@@ -72,15 +168,20 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
     artifacts.push(esp32gorge.core.Artifact.new("rust-toolchain.toml", emit_rust_toolchain(hal_target)))
     artifacts.push(esp32gorge.core.Artifact.new(".gitignore", emit_gitignore()))
     artifacts.push(esp32gorge.core.Artifact.new(".clippy.toml", emit_clippy_toml()))
-    artifacts.push(esp32gorge.core.Artifact.new("src/lib.rs", emit_lib_rs(runtime)))
+    artifacts.push(esp32gorge.core.Artifact.new("src/lib.rs", emit_lib_rs(runtime, has_drivers)))
     artifacts.push(esp32gorge.core.Artifact.new("src/bin/main.rs", emit_main_rs(ir.policy)))
     artifacts.push(esp32gorge.core.Artifact.new("src/platform.rs", emit_platform(ir, emissions, dag, schedule)))
     artifacts.push(esp32gorge.core.Artifact.new("src/context.rs", emit_context(runtime, emissions)))
 
-    for emission in emissions {
-        for extra in emission.extra_files {
-            artifacts.push(esp32gorge.core.Artifact.new(extra.path, extra.content))
+    if has_drivers {
+        let mod_rs: str = ""
+        for name in driver_modules {
+            mod_rs.push("pub mod ${name};\n")
         }
+        artifacts.push(esp32gorge.core.Artifact.new("src/drivers/mod.rs", mod_rs))
+    }
+    for extra in extra_files {
+        artifacts.push(extra.clone())
     }
     artifacts
 }
