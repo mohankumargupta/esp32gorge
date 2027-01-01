@@ -308,7 +308,7 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`, `
 - `<uart id="uart1" tx="gpio20" rx="gpio21" baud_rate="9600" />` — `id`, `tx`, `rx`, and `baud_rate` are required.
 - Frequencies accept `Hz`, `kHz`, or `MHz` suffixes. Pin attributes follow the same `gpioN` rules.
 - Two buses cannot claim the same pin or the same hardware peripheral block.
-- A bus with one device is owned exclusively; a bus with two or more devices is shared. The backend lowers shared I2C buses to `embedded-hal-bus` (`RefCellDevice`) for blocking or `embassy-embedded-hal` (`Mutex` + `I2cDevice`) for async. Shared SPI buses and UART bus devices are not lowered yet.
+- A bus with one device is owned exclusively; a bus with two or more devices is shared. The backend lowers shared I2C buses to `embedded-hal-bus` (`RefCellDevice`) for blocking or `embassy-embedded-hal` (`Mutex` + `I2cDevice`) for async. Shared SPI buses use the same wrappers with `RefCellDevice` or `SpiDevice` and a chip-select pin per device. UART bus devices are not lowered yet.
 
 #### Manifest-backed drivers *(in `# devices`)*
 
@@ -326,7 +326,7 @@ Devices from [`data/drivers/manifest.toml`](../data/drivers/manifest.toml) are b
 - `id` and `bus` are required. Add `address` for I2C drivers, or `cs` (a `gpioN` pin) for SPI drivers.
 - `bus` must reference a bus in `# peripherals` whose kind matches the driver manifest.
 - `address` must be valid for the driver (TMP102 and ADS1115 accept `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`; BQ27220 accepts `0x55`).
-- `cs` claims an exclusive pin. The SPI bus supports one device in this version.
+- `cs` claims an exclusive pin. An SPI bus may have more than one device, each with its own `cs` pin.
 - A device requires a driver that supports the project runtime. SHT31 is blocking only, BQ27220 is async only, and TMP102, ADS1115, and TMP123 support both.
 - Each I2C device adds its driver crate to the generated `Cargo.toml`, plus shared-bus wrapper crates when a bus is shared. TMP123 is a raw SPI driver: the generated `Context` talks to it over `esp-hal` SPI, so it adds no crate.
 - The device is exposed on `Context` as `ctx.<id>()`. TMP123 exposes `read_temperature()` (`f32`) and `read_raw()` (`u16`).

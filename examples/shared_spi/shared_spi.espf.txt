@@ -1,0 +1,19 @@
+====================
+SHARED SPI EXAMPLE
+====================
+
+# esp32gorge
+  <project name="shared_spi"
+           chip="esp32c3"
+           runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="uart" />
+
+# peripherals
+  <spi id="spi2" sclk="gpio6" mosi="gpio10" miso="gpio2" mode="0" frequency="1MHz" />
+
+# devices
+  <tmp123 id="temp_a" bus="$spi2" cs="gpio7" />
+  <tmp123 id="temp_b" bus="$spi2" cs="gpio3" />
+
+# services

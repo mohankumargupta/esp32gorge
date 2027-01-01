@@ -254,6 +254,28 @@ fn plan_cargo_dependencies(
             spec: "embassy-sync = \"0.8.0\"",
         })
     }
+    let any_shared_spi: bool = false
+    for device in devices {
+        if device.shared {
+            if esp32gorge.core.driver_spec(device.driver) is .Some(spec) {
+                if spec.bus == "spi" {
+                    any_shared_spi = true
+                }
+            }
+        }
+    }
+    if any_shared_spi && runtime == "blocking" {
+        deps.push(CargoDepPlan {
+            name: "embedded-hal",
+            spec: "embedded-hal = \"1.0.0\"",
+        })
+    }
+    if any_shared_spi && runtime == "embassy" {
+        deps.push(CargoDepPlan {
+            name: "embedded-hal-async",
+            spec: "embedded-hal-async = \"1.0.0\"",
+        })
+    }
     let crate_names: Vec<str> = []
     for device in devices {
         if !device.crate_name.is_empty() && !crate_names.contains(device.crate_name) {

@@ -1192,16 +1192,6 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
         d_i = d_i + 1
     }
 
-    for bus in buses {
-        if bus.kind == BusKind.Spi && count_devices_on_list(devices, bus.id) > 1 {
-            fail ResolveError {
-                kind: ResolveErrorKind.InvalidValue,
-                at: raw.sections[devices_idx].at,
-                detail: "SPI bus '${bus.id}' supports one device in this version",
-            }
-        }
-    }
-
     add_device_bus_uses(devices, buses, resources, mut uses)
 
     let ir = SystemIR {

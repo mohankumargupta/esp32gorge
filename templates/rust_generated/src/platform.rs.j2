@@ -50,6 +50,10 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     .with_miso(peripherals.GPIO{{ bus.pins.miso }})
 {% endif %}
     .into_async();
+{% if bus.shared %}
+    static BUS_{{ bus.peripheral }}: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::spi::master::Spi<'static, esp_hal::Async>>> = static_cell::StaticCell::new();
+    let {{ bus.name }}_bus = BUS_{{ bus.peripheral }}.init(embassy_sync::mutex::Mutex::new({{ bus.name }}));
+{% endif %}
 {% endif %}
 {% endfor %}
 {% for d in devices %}
@@ -61,10 +65,20 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     .with_address({% if d.address == 68 %}sht31::prelude::DeviceAddr::AD0{% else %}sht31::prelude::DeviceAddr::AD1{% endif %})
     .with_unit(sht31::prelude::TemperatureUnit::Celsius);
 {% elif d.driver == "tmp123" %}
+{% if d.shared %}
+    let {{ d.name }} = Tmp123::new(
+        embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice::new(
+            {{ d.bus }}_bus,
+            Output::new(peripherals.GPIO{{ d.cs }}, Level::High, OutputConfig::default()),
+        ),
+        None,
+    );
+{% else %}
     let {{ d.name }} = Tmp123::new(
         {{ d.bus }},
-        Output::new(peripherals.GPIO{{ d.cs }}, Level::High, OutputConfig::default()),
+        Some(Output::new(peripherals.GPIO{{ d.cs }}, Level::High, OutputConfig::default())),
     );
+{% endif %}
 {% elif d.driver == "ads1115" %}
     let mut {{ d.name }} = embedded_ads111x::ADS111x::new(
         {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
@@ -144,6 +158,10 @@ pub(crate) fn run() -> ! {
 {% if bus.pins.miso is defined %}
     .with_miso(peripherals.GPIO{{ bus.pins.miso }})
 {% endif %};
+{% if bus.shared %}
+    static BUS_{{ bus.peripheral }}: static_cell::StaticCell<core::cell::RefCell<esp_hal::spi::master::Spi<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();
+    let {{ bus.name }}_bus = BUS_{{ bus.peripheral }}.init(core::cell::RefCell::new({{ bus.name }}));
+{% endif %}
 {% endif %}
 {% endfor %}
 {% for d in devices %}
@@ -155,10 +173,21 @@ pub(crate) fn run() -> ! {
     .with_address({% if d.address == 68 %}sht31::prelude::DeviceAddr::AD0{% else %}sht31::prelude::DeviceAddr::AD1{% endif %})
     .with_unit(sht31::prelude::TemperatureUnit::Celsius);
 {% elif d.driver == "tmp123" %}
+{% if d.shared %}
+    let {{ d.name }} = Tmp123::new(
+        embedded_hal_bus::spi::RefCellDevice::new(
+            {{ d.bus }}_bus,
+            Output::new(peripherals.GPIO{{ d.cs }}, Level::High, OutputConfig::default()),
+            esp_hal::delay::Delay::new(),
+        ).unwrap(),
+        None,
+    );
+{% else %}
     let {{ d.name }} = Tmp123::new(
         {{ d.bus }},
-        Output::new(peripherals.GPIO{{ d.cs }}, Level::High, OutputConfig::default()),
+        Some(Output::new(peripherals.GPIO{{ d.cs }}, Level::High, OutputConfig::default())),
     );
+{% endif %}
 {% elif d.driver == "ads1115" %}
     let mut {{ d.name }} = embedded_ads111x::ADS111x::new(
         {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},

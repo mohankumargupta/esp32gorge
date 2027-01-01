@@ -1148,7 +1148,7 @@ test "resolves a raw spi tmp123 device with a chip-select pin" {
     ]
 }
 
-test "rejects spi devices that miss a chip-select pin or share a bus" {
+test "rejects spi devices that miss a chip-select pin" {
     let no_cs = r#"# esp32gorge
   <project name="thermo" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
@@ -1166,8 +1166,10 @@ test "rejects spi devices that miss a chip-select pin or share a bus" {
         ResolveError { kind, .. } => kind
     }
     assert no_cs_kind == ResolveErrorKind.MissingAttribute
+}
 
-    let two = r#"# esp32gorge
+test "resolves two spi devices sharing one bus" {
+    let src = r#"# esp32gorge
   <project name="thermo" chip="esp32c3" runtime="blocking" />
   <esp-generate profile="minimal" />
 # peripherals
@@ -1177,14 +1179,37 @@ test "rejects spi devices that miss a chip-select pin or share a bus" {
   <tmp123 id="temp_b" bus="$spi2" cs="gpio3" />
 # services
 "#
-    let raw_two = parse(two)?
-    let two_kind = try {
-        let _ = resolve(raw_two)?
-        ResolveErrorKind.UnknownElement
-    } catch {
-        ResolveError { kind, .. } => kind
+    let raw = parse(src)?
+    let ir = resolve(raw)?
+    assert ir.devices == [
+        DeviceDecl {
+            id: "temp_a",
+            kind: "tmp123",
+            bus: Option.Some("spi2"),
+            address: Option.None,
+            cs: Option.Some(7),
+        },
+        DeviceDecl {
+            id: "temp_b",
+            kind: "tmp123",
+            bus: Option.Some("spi2"),
+            address: Option.None,
+            cs: Option.Some(3),
+        },
+    ]
+    let shared: u64 = 0
+    let exclusive: u64 = 0
+    for use in ir.uses {
+        if use.owner_id == "temp_a" || use.owner_id == "temp_b" {
+            if use.mode == OwnershipMode.Shared {
+                shared = shared + 1
+            } else {
+                exclusive = exclusive + 1
+            }
+        }
     }
-    assert two_kind == ResolveErrorKind.InvalidValue
+    assert shared == 2
+    assert exclusive == 2
 }
 
 test "rejects a device claiming a pin already claimed by a bus" {

@@ -429,6 +429,52 @@ test "lowers a raw spi device without a driver crate dependency" {
     assert plan.cargo_dependencies == []
 }
 
+test "lowers a shared spi bus with wrapper crates" {
+    let ir = esp32gorge.core.SystemIR {
+        buses: [
+            esp32gorge.core.BusDecl {
+                id: "spi2",
+                kind: esp32gorge.core.BusKind.Spi,
+                peripheral: "SPI2",
+                rate: 1000000,
+                mode: Option.Some("0"),
+                pins: [
+                    esp32gorge.core.BusPin { role: "sclk", pin: 6 },
+                    esp32gorge.core.BusPin { role: "mosi", pin: 10 },
+                    esp32gorge.core.BusPin { role: "miso", pin: 2 },
+                ],
+            },
+        ],
+        devices: [
+            esp32gorge.core.DeviceDecl {
+                id: "temp_a",
+                kind: "tmp123",
+                bus: Option.Some("spi2"),
+                address: Option.None,
+                cs: Option.Some(7),
+            },
+            esp32gorge.core.DeviceDecl {
+                id: "temp_b",
+                kind: "tmp123",
+                bus: Option.Some("spi2"),
+                address: Option.None,
+                cs: Option.Some(3),
+            },
+        ],
+        ..minimal_ir()
+    }
+    let plan = lower_esp_hal(ir)
+    assert plan.buses[0].shared == true
+    assert plan.devices[0].shared == true
+    assert plan.devices[1].shared == true
+    assert plan.devices[1].cs == 3
+    assert plan.cargo_dependencies == [
+        CargoDepPlan { name: "static_cell", spec: "static_cell = \"2.1.1\"" },
+        CargoDepPlan { name: "embedded-hal-bus", spec: "embedded-hal-bus = \"0.3.0\"" },
+        CargoDepPlan { name: "embedded-hal", spec: "embedded-hal = \"1.0.0\"" },
+    ]
+}
+
 test "marks a single-device bus as exclusive" {
     let plan = lower_esp_hal(esp32gorge.core.SystemIR {
         devices: [
