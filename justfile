@@ -5,15 +5,30 @@ default:
     @just --list
 
 generate:
-    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/chips.blood.j2 {{justfile_directory()}}/data/chips.toml -o {{justfile_directory()}}/pkg/esp32gorge/core/chips.blood
-    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/esp-generate-options.blood.j2 {{justfile_directory()}}/data/esp-generate-options.toml -o {{justfile_directory()}}/pkg/esp32gorge/core/esp-generate-options.blood
-    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/drivers.blood.j2 {{justfile_directory()}}/data/drivers/manifest.toml -o {{justfile_directory()}}/pkg/esp32gorge/core/drivers.blood
+    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/chips.blood.j2 {{justfile_directory()}}/data/chips.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/chips.blood
+    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/esp-generate-options.blood.j2 {{justfile_directory()}}/data/esp-generate-options.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/esp-generate-options.blood
+    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/drivers.blood.j2 {{justfile_directory()}}/data/drivers/manifest.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/drivers.blood
+
+generate-check:
+    @tmp="$(mktemp -d)"; status=0; \
+    check_gen() { \
+        if ! minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks "{{justfile_directory()}}/$1" "{{justfile_directory()}}/$2" -o "$tmp/gen.blood"; then \
+            echo "FAIL: cannot render $1"; return 1; \
+        fi; \
+        if ! diff -u "{{justfile_directory()}}/$3" "$tmp/gen.blood"; then \
+            echo "FAIL: $3 is stale; run 'just generate'"; return 1; \
+        fi; \
+    }; \
+    check_gen templates/chips.blood.j2 data/chips.toml pkg/esp32gorge.core/chips.blood || status=1; \
+    check_gen templates/esp-generate-options.blood.j2 data/esp-generate-options.toml pkg/esp32gorge.core/esp-generate-options.blood || status=1; \
+    check_gen templates/drivers.blood.j2 data/drivers/manifest.toml pkg/esp32gorge.core/drivers.blood || status=1; \
+    rm -rf "$tmp"; exit $status
 
 check:
     blood check
 
 run *ARGS:
-    blood run esp32gorge.main -- {{ARGS}}
+    blood run esp32gorge.cli.main -- {{ARGS}}
 
 test:
     blood test
@@ -24,7 +39,7 @@ lint:
 check-templates:
     bash {{justfile_directory()}}/scripts/check-templates.sh {{justfile_directory()}}
 
-verify: check lint test check-templates
+verify: check lint test check-templates generate-check
 
 pkg *ARGS:
     blood pkg {{ARGS}}

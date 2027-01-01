@@ -1,0 +1,6 @@
+namespace esp32gorge.cli
+
+// CLI entry point. Argument parsing and host IO arrive in M5.
+pub fn main() -> u8 {
+    0
+}

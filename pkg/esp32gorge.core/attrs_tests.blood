@@ -1,0 +1,69 @@
+namespace esp32gorge.core
+
+const ATTRS_SOURCE: str = r#"# esp32gorge
+# peripherals
+# devices
+<wifi id="radio"
+      net.ssid="home"
+      net.pass="secret"
+      servers+="0.pool.ntp.org"
+      servers+="1.pool.ntp.org" />
+# services
+"#
+
+fn device(src: str) -> RawElement fails { ParseError } {
+    let project = parse(src)?
+    project.sections[2].elements[0].clone()
+}
+
+test "reads scalar, list, and group attributes" {
+    let el = device(ATTRS_SOURCE)?
+    if attr_scalar(el, "id") is .Some(id) {
+        assert id == "radio"
+    } else {
+        assert false
+    }
+    assert attr_scalar(el, "servers") is .None
+
+    let servers = attr_list(el, "servers")
+    assert servers.len() == 2
+    assert servers[0] == "0.pool.ntp.org"
+    assert servers[1] == "1.pool.ntp.org"
+
+    let group = attr_group(el, "net")
+    assert group.len() == 2
+    assert group[0].name == "net.ssid"
+    assert group[0].value == "home"
+    assert group[1].name == "net.pass"
+    assert group[1].value == "secret"
+
+    assert attr_shape_error(el) is .None
+}
+
+test "rejects a duplicate scalar attribute" {
+    let el = device("# esp32gorge\n# peripherals\n# devices\n<led id=\"a\" id=\"b\" />\n# services\n")?
+    if attr_shape_error(el) is .Some(e) {
+        assert e.kind == AttrShapeErrorKind.DuplicateScalar
+        assert e.name == "id"
+    } else {
+        assert false
+    }
+}
+
+test "rejects a mixed scalar and list key" {
+    let el = device("# esp32gorge\n# peripherals\n# devices\n<wifi servers+=\"a\" servers=\"b\" />\n# services\n")?
+    if attr_shape_error(el) is .Some(e) {
+        assert e.kind == AttrShapeErrorKind.MixedShape
+    } else {
+        assert false
+    }
+}
+
+test "rejects a scalar key that is also a group prefix" {
+    let el = device("# esp32gorge\n# peripherals\n# devices\n<wifi net=\"x\" net.ssid=\"home\" />\n# services\n")?
+    if attr_shape_error(el) is .Some(e) {
+        assert e.kind == AttrShapeErrorKind.MixedShape
+    } else {
+        assert false
+    }
+}

@@ -17,6 +17,14 @@ MINIMAL EXAMPLE
 # services
 "#
 
+fn span_pos(project: RawESP32Project, span: SpanId) -> SourcePos {
+    project.spans.pos(span)
+}
+
+fn attr_span_pos(project: RawESP32Project, el: RawElement, index: u64) -> SourcePos {
+    span_pos(project, el.attributes[index].span)
+}
+
 test "parses the minimal example into the expected raw AST" {
     let project = parse(MINIMAL_EXAMPLE)?
     assert project.sections.len() == 4
@@ -24,55 +32,45 @@ test "parses the minimal example into the expected raw AST" {
     let header = project.sections[0]
     assert header.name == "esp32gorge"
     assert header.title == ["MINIMAL EXAMPLE"]
-    assert header.at == SourcePos { line: 5, column: 1 }
+    assert span_pos(project, header.span) == SourcePos { line: 5, column: 1 }
     assert header.elements.len() == 2
 
     let project_el = header.elements[0]
     assert project_el.tag == "project"
-    assert project_el.at == SourcePos { line: 6, column: 3 }
-    assert project_el.attributes == [
-        RawAttribute {
-            name: "name",
-            value: "minimal",
-            is_list: false,
-            at: SourcePos { line: 6, column: 12 },
-        },
-        RawAttribute {
-            name: "chip",
-            value: "esp32c3",
-            is_list: false,
-            at: SourcePos { line: 7, column: 12 },
-        },
-        RawAttribute {
-            name: "runtime",
-            value: "blocking",
-            is_list: false,
-            at: SourcePos { line: 8, column: 12 },
-        },
-    ]
+    assert span_pos(project, project_el.span) == SourcePos { line: 6, column: 3 }
+    assert project_el.attributes.len() == 3
+    assert project_el.attributes[0].name == "name"
+    assert project_el.attributes[0].value == "minimal"
+    assert project_el.attributes[0].is_list == false
+    assert attr_span_pos(project, project_el, 0) == SourcePos { line: 6, column: 12 }
+    assert project_el.attributes[1].name == "chip"
+    assert project_el.attributes[1].value == "esp32c3"
+    assert project_el.attributes[1].is_list == false
+    assert attr_span_pos(project, project_el, 1) == SourcePos { line: 7, column: 12 }
+    assert project_el.attributes[2].name == "runtime"
+    assert project_el.attributes[2].value == "blocking"
+    assert project_el.attributes[2].is_list == false
+    assert attr_span_pos(project, project_el, 2) == SourcePos { line: 8, column: 12 }
 
     let esp_generate_el = header.elements[1]
     assert esp_generate_el.tag == "esp-generate"
-    assert esp_generate_el.at == SourcePos { line: 9, column: 3 }
-    assert esp_generate_el.attributes == [
-        RawAttribute {
-            name: "profile",
-            value: "default",
-            is_list: false,
-            at: SourcePos { line: 9, column: 17 },
-        },
-    ]
+    assert span_pos(project, esp_generate_el.span) == SourcePos { line: 9, column: 3 }
+    assert esp_generate_el.attributes.len() == 1
+    assert esp_generate_el.attributes[0].name == "profile"
+    assert esp_generate_el.attributes[0].value == "default"
+    assert esp_generate_el.attributes[0].is_list == false
+    assert attr_span_pos(project, esp_generate_el, 0) == SourcePos { line: 9, column: 17 }
 
     assert project.sections[1].name == "peripherals"
     assert project.sections[1].title == []
     assert project.sections[1].elements == []
-    assert project.sections[1].at == SourcePos { line: 11, column: 1 }
+    assert span_pos(project, project.sections[1].span) == SourcePos { line: 11, column: 1 }
 
     assert project.sections[2].name == "devices"
-    assert project.sections[2].at == SourcePos { line: 13, column: 1 }
+    assert span_pos(project, project.sections[2].span) == SourcePos { line: 13, column: 1 }
 
     assert project.sections[3].name == "services"
-    assert project.sections[3].at == SourcePos { line: 15, column: 1 }
+    assert span_pos(project, project.sections[3].span) == SourcePos { line: 15, column: 1 }
 }
 
 test "parses dotted attribute keys and += lists" {
@@ -88,32 +86,23 @@ test "parses dotted attribute keys and += lists" {
 "#
     let project = parse(src)?
     let wifi = project.sections[2].elements[0]
-    assert wifi.attributes == [
-        RawAttribute {
-            name: "id",
-            value: "radio",
-            is_list: false,
-            at: SourcePos { line: 5, column: 7 },
-        },
-        RawAttribute {
-            name: "network1.ssid",
-            value: "boo",
-            is_list: false,
-            at: SourcePos { line: 6, column: 7 },
-        },
-        RawAttribute {
-            name: "servers",
-            value: "0.pool.ntp.org",
-            is_list: true,
-            at: SourcePos { line: 7, column: 7 },
-        },
-        RawAttribute {
-            name: "servers",
-            value: "1.pool.ntp.org",
-            is_list: true,
-            at: SourcePos { line: 8, column: 7 },
-        },
-    ]
+    assert wifi.attributes.len() == 4
+    assert wifi.attributes[0].name == "id"
+    assert wifi.attributes[0].value == "radio"
+    assert wifi.attributes[0].is_list == false
+    assert attr_span_pos(project, wifi, 0) == SourcePos { line: 5, column: 7 }
+    assert wifi.attributes[1].name == "network1.ssid"
+    assert wifi.attributes[1].value == "boo"
+    assert wifi.attributes[1].is_list == false
+    assert attr_span_pos(project, wifi, 1) == SourcePos { line: 6, column: 7 }
+    assert wifi.attributes[2].name == "servers"
+    assert wifi.attributes[2].value == "0.pool.ntp.org"
+    assert wifi.attributes[2].is_list == true
+    assert attr_span_pos(project, wifi, 2) == SourcePos { line: 7, column: 7 }
+    assert wifi.attributes[3].name == "servers"
+    assert wifi.attributes[3].value == "1.pool.ntp.org"
+    assert wifi.attributes[3].is_list == true
+    assert attr_span_pos(project, wifi, 3) == SourcePos { line: 8, column: 7 }
 }
 
 test "parses inline comments and single quotes inside values" {
@@ -126,20 +115,15 @@ test "parses inline comments and single quotes inside values" {
     let project = parse(src)?
     let led = project.sections[2].elements[0]
     assert led.tag == "led"
-    assert led.attributes == [
-        RawAttribute {
-            name: "id",
-            value: "red_led",
-            is_list: false,
-            at: SourcePos { line: 4, column: 8 },
-        },
-        RawAttribute {
-            name: "note",
-            value: "it's fine",
-            is_list: false,
-            at: SourcePos { line: 4, column: 21 },
-        },
-    ]
+    assert led.attributes.len() == 2
+    assert led.attributes[0].name == "id"
+    assert led.attributes[0].value == "red_led"
+    assert led.attributes[0].is_list == false
+    assert attr_span_pos(project, led, 0) == SourcePos { line: 4, column: 8 }
+    assert led.attributes[1].name == "note"
+    assert led.attributes[1].value == "it's fine"
+    assert led.attributes[1].is_list == false
+    assert attr_span_pos(project, led, 1) == SourcePos { line: 4, column: 21 }
 }
 
 test "keeps // literal inside a value" {
@@ -166,22 +150,17 @@ test "parses an element spanning multiple lines" {
 "#
     let project = parse(src)?
     let led = project.sections[2].elements[0]
-    assert led.at == SourcePos { line: 4, column: 3 }
+    assert span_pos(project, led.span) == SourcePos { line: 4, column: 3 }
     assert led.tag == "led"
-    assert led.attributes == [
-        RawAttribute {
-            name: "id",
-            value: "red_led",
-            is_list: false,
-            at: SourcePos { line: 5, column: 5 },
-        },
-        RawAttribute {
-            name: "gpio",
-            value: "gpio6",
-            is_list: false,
-            at: SourcePos { line: 6, column: 5 },
-        },
-    ]
+    assert led.attributes.len() == 2
+    assert led.attributes[0].name == "id"
+    assert led.attributes[0].value == "red_led"
+    assert led.attributes[0].is_list == false
+    assert attr_span_pos(project, led, 0) == SourcePos { line: 5, column: 5 }
+    assert led.attributes[1].name == "gpio"
+    assert led.attributes[1].value == "gpio6"
+    assert led.attributes[1].is_list == false
+    assert attr_span_pos(project, led, 1) == SourcePos { line: 6, column: 5 }
 }
 
 test "a block comment title attaches to the following section" {

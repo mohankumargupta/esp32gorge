@@ -1,0 +1,133 @@
+namespace esp32gorge.core
+
+// Zero-copy attribute helpers and shape validation for one raw element.
+// Shapes: scalar (`name=...`), list (`name+=...`), group (`prefix.key=...`).
+
+@derive(Copy, std.Eq, std.Show)
+pub enum AttrShapeErrorKind {
+    DuplicateScalar,
+    MixedShape,
+    BadDottedName,
+}
+
+@derive(std.Eq, std.Show)
+pub struct AttrShapeError {
+    pub kind: AttrShapeErrorKind,
+    pub span: SpanId,
+    pub name: str,
+}
+
+fn has_empty_segment(name: str) -> bool {
+    if name.len() == 0 {
+        return true
+    }
+    if name.byte(0) == 0x2Eu8 || name.byte(name.len() - 1) == 0x2Eu8 {
+        return true
+    }
+    let i: u64 = 0
+    while i + 1 < name.len() {
+        if name.byte(i) == 0x2Eu8 && name.byte(i + 1) == 0x2Eu8 {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+// True when `long` is a dotted child of `short` (for example `net.ssid` under `net`).
+pub fn has_dotted_prefix(long: str, short: str) -> bool {
+    if short.len() == 0 || long.len() <= short.len() + 1 {
+        return false
+    }
+    if !long.starts_with(short) {
+        return false
+    }
+    long.byte(short.len()) == 0x2Eu8
+}
+
+// Validates the shapes on one element:
+// - dotted names have no empty segment;
+// - a key is scalar, list, or group, never mixed;
+// - a scalar key appears at most once;
+// - a scalar key cannot also be the prefix of a group.
+pub fn attr_shape_error(el: RawElement) -> Option<AttrShapeError> {
+    let i: u64 = 0
+    while i < el.attributes.len() {
+        let a = el.attributes[i]
+        if has_empty_segment(a.name) {
+            return Option.Some(AttrShapeError {
+                kind: AttrShapeErrorKind.BadDottedName,
+                span: a.span,
+                name: a.name.clone(),
+            })
+        }
+        let j: u64 = 0
+        while j < i {
+            let b = el.attributes[j]
+            if a.name == b.name {
+                if a.is_list != b.is_list {
+                    return Option.Some(AttrShapeError {
+                        kind: AttrShapeErrorKind.MixedShape,
+                        span: a.span,
+                        name: a.name.clone(),
+                    })
+                }
+                if !a.is_list {
+                    return Option.Some(AttrShapeError {
+                        kind: AttrShapeErrorKind.DuplicateScalar,
+                        span: a.span,
+                        name: a.name.clone(),
+                    })
+                }
+            } else if has_dotted_prefix(a.name, b.name) || has_dotted_prefix(b.name, a.name) {
+                if !a.is_list && !b.is_list {
+                    return Option.Some(AttrShapeError {
+                        kind: AttrShapeErrorKind.MixedShape,
+                        span: a.span,
+                        name: a.name.clone(),
+                    })
+                }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+// First scalar (`name=...`) value, borrowed from the element.
+pub fn attr_scalar(el: RawElement, name: str) -> Option<view str> from { el } {
+    let i: u64 = 0
+    while i < el.attributes.len() {
+        let a = el.attributes[i]
+        if a.name == name && !a.is_list {
+            return Option.Some(a.value)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+// All list (`name+=...`) values in source order, borrowed from the element.
+pub fn attr_list(el: RawElement, name: str) -> Vec<view str> from { el } {
+    let values: Vec<view str> = []
+    for a in el.attributes {
+        if a.name == name && a.is_list {
+            let v: view str = a.value
+            values.push(move v)
+        }
+    }
+    values
+}
+
+// All dotted attributes under `prefix` (`prefix.key=...`), borrowed from the element.
+pub fn attr_group(el: RawElement, prefix: str) -> Vec<view RawAttribute> from { el } {
+    let values: Vec<view RawAttribute> = []
+    for a in el.attributes {
+        if has_dotted_prefix(a.name, prefix) {
+            let v: view RawAttribute = a
+            values.push(move v)
+        }
+    }
+    values
+}

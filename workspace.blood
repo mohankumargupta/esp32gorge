@@ -1,3 +1,1 @@
-Workspace {
-    members: ["pkg/esp32gorge", "pkg/esp32gorge/core"]
-}
+Workspace { members: ["pkg/esp32gorge.core", "pkg/esp32gorge.backend.esphal", "pkg/esp32gorge.backend.sim", "pkg/esp32gorge.cli"] }

@@ -1,0 +1,11 @@
+Package {
+    name: "esp32gorge.cli"
+    version: "0.1.0"
+    entry: "esp32gorge.cli.main"
+    caps: [.Fs, .Env, .Process, .Stdio]
+    deps: [
+        Dep { name: "esp32gorge.core" }
+        Dep { name: "esp32gorge.backend.esphal" }
+        Dep { name: "esp32gorge.backend.sim" }
+    ]
+}

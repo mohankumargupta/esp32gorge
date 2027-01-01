@@ -7,9 +7,38 @@ namespace esp32gorge.core
 // known tags, attribute types, and $id references belong to Stage 2.
 
 @derive(Copy, std.Eq, std.Show)
+pub struct SpanId {
+    pub id: u32,
+}
+
+@derive(Copy, std.Eq, std.Show)
 pub struct SourcePos {
     pub line: u64,
     pub column: u64,
+}
+
+// Stores one SourcePos per span. Every AST node carries a Copy SpanId.
+@derive(std.Eq, std.Show)
+pub struct SpanArena {
+    pub positions: Vec<SourcePos>,
+}
+
+pub fn SpanArena.new() -> SpanArena {
+    SpanArena { positions: [] }
+}
+
+pub fn SpanArena.push(mut arena: SpanArena, pos: SourcePos) -> SpanId {
+    let id = SpanId { id: arena.positions.len().to_u32() }
+    arena.positions.push(pos)
+    id
+}
+
+pub fn SpanArena.pos(arena: SpanArena, span: SpanId) -> SourcePos {
+    arena.positions[span.id.to_u64()]
+}
+
+pub fn SpanArena.len(arena: SpanArena) -> u64 {
+    arena.positions.len()
 }
 
 @derive(std.Eq, std.Show)
@@ -17,14 +46,14 @@ pub struct RawAttribute {
     pub name: str,
     pub value: str,
     pub is_list: bool,
-    pub at: SourcePos,
+    pub span: SpanId,
 }
 
 @derive(std.Eq, std.Show)
 pub struct RawElement {
     pub tag: str,
     pub attributes: Vec<RawAttribute>,
-    pub at: SourcePos,
+    pub span: SpanId,
 }
 
 @derive(std.Eq, std.Show)
@@ -32,12 +61,13 @@ pub struct RawSection {
     pub name: str,
     pub title: Vec<str>,
     pub elements: Vec<RawElement>,
-    pub at: SourcePos,
+    pub span: SpanId,
 }
 
 @derive(std.Eq, std.Show)
 pub struct RawESP32Project {
     pub sections: Vec<RawSection>,
+    pub spans: SpanArena,
 }
 
 @derive(Copy, std.Eq, std.Show)
@@ -82,12 +112,8 @@ fn is_name_char(b: u8) -> bool {
     is_name_start(b) || (b >= 0x30u8 && b <= 0x39u8) || b == 0x2Du8
 }
 
-fn is_section_name_start(b: u8) -> bool {
-    (b >= 0x41u8 && b <= 0x5Au8) || (b >= 0x61u8 && b <= 0x7Au8) || b == 0x5Fu8
-}
-
 fn is_section_name_char(b: u8) -> bool {
-    is_section_name_start(b) || (b >= 0x30u8 && b <= 0x39u8)
+    is_name_start(b) || (b >= 0x30u8 && b <= 0x39u8)
 }
 
 fn strip_cr(line: str) -> str {
@@ -206,7 +232,7 @@ fn scan_element_line(line: str) -> ElementLineScan {
     ElementLineScan { closes: false, open_string: in_string }
 }
 
-fn parse_element_text(text: str, start_line: u64) -> RawElement fails { ParseError } {
+fn parse_element_text(text: str, start_line: u64, mut arena: SpanArena) -> RawElement fails { ParseError } {
     let i: u64 = 0
     while i < text.len() && is_whitespace(text.byte(i)) {
         i = i + 1
@@ -218,7 +244,7 @@ fn parse_element_text(text: str, start_line: u64) -> RawElement fails { ParseErr
             detail: "expected '<' to start an element",
         }
     }
-    let at = pos_at(text, start_line, i)
+    let span = arena.push(pos_at(text, start_line, i))
     i = i + 1
 
     if i >= text.len() || !is_name_start(text.byte(i)) {
@@ -291,7 +317,7 @@ fn parse_element_text(text: str, start_line: u64) -> RawElement fails { ParseErr
                     }
                 }
             }
-            return RawElement { tag: tag, attributes: attributes, at: at }
+            return RawElement { tag: tag, attributes: attributes, span: span }
         }
         if b == 0x3Eu8 {
             fail ParseError {
@@ -412,12 +438,13 @@ fn parse_element_text(text: str, start_line: u64) -> RawElement fails { ParseErr
             name: attr_name,
             value: attr_value,
             is_list: is_list,
-            at: attr_at,
+            span: arena.push(attr_at),
         })
     }
 }
 
 pub fn parse(source: str) -> RawESP32Project fails { ParseError } {
+    let arena = SpanArena.new()
     let lines = source.lines()
     let sections: Vec<RawSection> = []
     let seen_sections: Vec<str> = []
@@ -475,7 +502,7 @@ pub fn parse(source: str) -> RawESP32Project fails { ParseError } {
             while j < trimmed.len() && is_space_or_tab(trimmed.byte(j)) {
                 j = j + 1
             }
-            if j >= trimmed.len() || !is_section_name_start(trimmed.byte(j)) {
+            if j >= trimmed.len() || !is_name_start(trimmed.byte(j)) {
                 fail ParseError {
                     kind: ParseErrorKind.ExpectedSectionHeader,
                     at: SourcePos { line: i + 1, column: column_of(line, s + j) },
@@ -525,7 +552,7 @@ pub fn parse(source: str) -> RawESP32Project fails { ParseError } {
                     name: current_name,
                     title: current_title,
                     elements: current_elements,
-                    at: current_at,
+                    span: arena.push(current_at),
                 })
                 current_name = ""
                 current_title = []
@@ -578,7 +605,7 @@ pub fn parse(source: str) -> RawESP32Project fails { ParseError } {
                 element_text.push(last_line)
                 scan = scan_element_line(last_line)
             }
-            let element = parse_element_text(element_text, start_line)?
+            let element = parse_element_text(element_text, start_line, mut arena)?
             current_elements.push(element)
             pending_title = []
             i = i + 1
@@ -604,7 +631,7 @@ pub fn parse(source: str) -> RawESP32Project fails { ParseError } {
             name: current_name,
             title: current_title,
             elements: current_elements,
-            at: current_at,
+            span: arena.push(current_at),
         })
     }
 
@@ -625,5 +652,5 @@ pub fn parse(source: str) -> RawESP32Project fails { ParseError } {
         }
     }
 
-    RawESP32Project { sections: sections }
+    RawESP32Project { sections: sections, spans: arena }
 }

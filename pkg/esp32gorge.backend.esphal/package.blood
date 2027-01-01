@@ -1,6 +1,6 @@
 Package {
-    name: "esp32gorge"
+    name: "esp32gorge.backend.esphal"
     version: "0.1.0"
-    entry: "esp32gorge.main"
+    caps: []
     deps: [Dep { name: "esp32gorge.core" }]
 }

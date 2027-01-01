@@ -70,8 +70,8 @@ check_generated() {
     status=1
   fi
 }
-check_generated templates/chips.blood.j2 data/chips.toml pkg/esp32gorge/core/chips.blood
-check_generated templates/esp-generate-options.blood.j2 data/esp-generate-options.toml pkg/esp32gorge/core/esp-generate-options.blood
-check_generated templates/drivers.blood.j2 data/drivers/manifest.toml pkg/esp32gorge/core/drivers.blood
+check_generated templates/chips.blood.j2 data/chips.toml pkg/esp32gorge.core/chips.blood
+check_generated templates/esp-generate-options.blood.j2 data/esp-generate-options.toml pkg/esp32gorge.core/esp-generate-options.blood
+check_generated templates/drivers.blood.j2 data/drivers/manifest.toml pkg/esp32gorge.core/drivers.blood
 
 exit $status
