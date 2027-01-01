@@ -23,7 +23,9 @@ pub fn emit_pwm_timer(timer: esp32gorge.core.PwmTimerComponent) -> ComponentEmis
 pub fn emit_pwm_channel(channel: esp32gorge.core.PwmChannelComponent) -> ComponentEmission {
     let out = ComponentEmission.empty()
     let rust_type = "esp_hal::ledc::channel::Channel<'static, esp_hal::ledc::LowSpeed>"
-    out.context_field = Option.Some(ContextField.new(channel.id, rust_type))
+    let field = ContextField.new(channel.id, rust_type)
+    field.doc = "From `.espf.txt`: `<pwm id=\"${channel.id}\" timer=\"${espf_ref_text(channel.timer_id)}\" gpio=\"gpio${channel.pin}\" channel=\"${channel.channel}\" duty=\"${channel.duty_pct}\" />`"
+    out.context_field = Option.Some(field)
     out.imports.push("use esp_hal::ledc::channel::ChannelIFace;")
     let local = "__gorge_${channel.id}"
     out.init_stmts.push("let mut ${local} = __gorge_ledc.channel::<esp_hal::ledc::LowSpeed>(esp_hal::ledc::channel::Number::Channel${channel.channel}, peripherals.GPIO${channel.pin});")

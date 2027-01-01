@@ -360,7 +360,9 @@ impl NtpTimestampGenerator for EmbassyTimestampGen {
 
 pub fn emit_ntp_component(ntp: esp32gorge.core.NtpComponent) -> ComponentEmission {
     let out = ComponentEmission.empty()
-    out.context_field = Option.Some(ContextField.new(ntp.id, "crate::ntp_${ntp.id}::NtpClient"))
+    let field = ContextField.new(ntp.id, "crate::ntp_${ntp.id}::NtpClient")
+    field.doc = "From `.espf.txt`: `<ntp id=\"${ntp.id}\" server=${rust_string_literal(ntp.server)} port=\"${ntp.port}\" timeout_ms=\"${ntp.timeout_ms}\" />`"
+    out.context_field = Option.Some(field)
     out.deps.push(CargoDep {
         name: "embassy-net",
         version: "0.9.1",

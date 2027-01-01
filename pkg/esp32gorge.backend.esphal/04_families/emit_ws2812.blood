@@ -23,7 +23,9 @@ pub fn emit_ws2812_channel(
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
     let rust_type = ws2812_wrapper_type(strip.id)
-    out.context_field = Option.Some(ContextField.new(strip.id, rust_type.clone()))
+    let field = ContextField.new(strip.id, rust_type.clone())
+    field.doc = "From `.espf.txt`: `<ws2812 id=\"${strip.id}\" gpio=\"gpio${strip.pin}\" length=\"${strip.length}\" />`"
+    out.context_field = Option.Some(field)
     out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
     if strip.channel == 0u8 {
         if is_async(runtime) {

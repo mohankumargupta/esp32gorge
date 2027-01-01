@@ -166,8 +166,10 @@ impl Delay {
     }
 }
 
+/// Runtime and hardware handles declared by this project's `.espf.txt`.
 pub struct Context {
-    delay: Delay,
+    /// Built-in millisecond delay helper.
+    pub delay: Delay,
 }
 
 impl Context {
@@ -175,10 +177,6 @@ impl Context {
         Self {
             delay: Delay::new(),
         }
-    }
-
-    pub fn delay(&self) -> &Delay {
-        &self.delay
     }
 }
 "##
@@ -203,9 +201,12 @@ impl Delay {
 #[allow(unused_imports)]
 use esp_hal::gpio::{Input, Output};
 
+/// Runtime and hardware handles declared by this project's `.espf.txt`.
 pub struct Context {
-    delay: Delay,
-    status_led: Output<'static>,
+    /// Built-in millisecond delay helper.
+    pub delay: Delay,
+    /// From `.espf.txt`: `<led id="status_led" gpio="gpio4" />`
+    pub status_led: Output<'static>,
 }
 
 impl Context {
@@ -216,14 +217,6 @@ impl Context {
             delay: Delay::new(),
             status_led,
         }
-    }
-
-    pub fn delay(&self) -> &Delay {
-        &self.delay
-    }
-
-    pub fn status_led(&mut self) -> &mut Output<'static> {
-        &mut self.status_led
     }
 }
 "##
@@ -242,8 +235,10 @@ impl Delay {
     }
 }
 
+/// Runtime and hardware handles declared by this project's `.espf.txt`.
 pub struct Context {
-    delay: Delay,
+    /// Built-in millisecond delay helper.
+    pub delay: Delay,
 }
 
 impl Context {
@@ -251,10 +246,6 @@ impl Context {
         Self {
             delay: Delay::new(),
         }
-    }
-
-    pub fn delay(&self) -> &Delay {
-        &self.delay
     }
 }
 "##
@@ -275,9 +266,12 @@ impl Delay {
 #[allow(unused_imports)]
 use esp_hal::gpio::{Input, Output};
 
+/// Runtime and hardware handles declared by this project's `.espf.txt`.
 pub struct Context {
-    delay: Delay,
-    status_led: Output<'static>,
+    /// Built-in millisecond delay helper.
+    pub delay: Delay,
+    /// From `.espf.txt`: `<led id="status_led" gpio="gpio4" />`
+    pub status_led: Output<'static>,
 }
 
 impl Context {
@@ -288,14 +282,6 @@ impl Context {
             delay: Delay::new(),
             status_led,
         }
-    }
-
-    pub fn delay(&self) -> &Delay {
-        &self.delay
-    }
-
-    pub fn status_led(&mut self) -> &mut Output<'static> {
-        &mut self.status_led
     }
 }
 "##
@@ -555,7 +541,10 @@ pub(crate) fn run() -> ! {
     app::run(__gorge_ctx)
 }
 "##
-    assert generated(artifacts, "src/context.rs").contains("embedded_hal_bus::i2c::RefCellDevice<'static, esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("embedded_hal_bus::i2c::RefCellDevice<'static, esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>")
+    assert ctx.contains("/// From `.espf.txt`: `<tmp102 id=\"temp_a\" bus=\"$$i2c0\" address=\"72\" />`")
+    assert ctx.contains("pub temp_a: tmp1x2::Tmp1x2<")
 }
 
 test "shared async i2c snapshot uses Mutex and I2cDevice" {
@@ -695,7 +684,9 @@ pub(crate) fn run() -> ! {
     app::run(__gorge_ctx)
 }
 "##
-    assert generated(artifacts, "src/context.rs").contains("led: esp_hal::ledc::channel::Channel<'static, esp_hal::ledc::LowSpeed>")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("/// From `.espf.txt`: `<pwm id=\"led\" timer=\"$$ledc0\" gpio=\"gpio4\" channel=\"0\" duty=\"25\" />`")
+    assert ctx.contains("pub led: esp_hal::ledc::channel::Channel<'static, esp_hal::ledc::LowSpeed>")
 }
 
 test "blocking adc snapshot emits read wrapper and context field" {
@@ -800,8 +791,10 @@ test "ntp snapshot emits client module, dependency order, and Cargo deps" {
     assert wifi_pos < ntp_pos
     assert platform.contains("let __gorge_clock = crate::ntp_clock::NtpClient::new(__gorge_radio.stack(), crate::ntp_clock::NtpConfig { server: \"pool.ntp.org\", port: 123, timeout_ms: 5000 });")
     let ctx = generated(artifacts, "src/context.rs")
-    assert ctx.contains("radio: crate::wifi_radio::WifiStation")
-    assert ctx.contains("clock: crate::ntp_clock::NtpClient")
+    assert ctx.contains("/// From `.espf.txt`: `<wifi id=\"radio\" />`")
+    assert ctx.contains("/// From `.espf.txt`: `<ntp id=\"clock\" server=\"pool.ntp.org\" port=\"123\" timeout_ms=\"5000\" />`")
+    assert ctx.contains("pub radio: crate::wifi_radio::WifiStation")
+    assert ctx.contains("pub clock: crate::ntp_clock::NtpClient")
     let lib = generated(artifacts, "src/lib.rs")
     assert lib.contains("pub mod wifi_radio;")
     assert lib.contains("pub mod ntp_clock;")
@@ -856,7 +849,9 @@ pub(crate) fn run() -> ! {
     app::run(__gorge_ctx)
 }
 "##
-    assert generated(artifacts, "src/context.rs").contains("strip: crate::drivers::ws2812::Ws2812_strip")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("/// From `.espf.txt`: `<ws2812 id=\"strip\" gpio=\"gpio8\" length=\"8\" />`")
+    assert ctx.contains("pub strip: crate::drivers::ws2812::Ws2812_strip")
     assert generated(artifacts, "src/drivers/mod.rs") == "pub mod ws2812;\n"
     assert generated(artifacts, "src/lib.rs").contains("pub mod drivers;")
     let driver = generated(artifacts, "src/drivers/ws2812.rs")
@@ -907,7 +902,9 @@ test "ds18b20 blocking snapshot emits onewire bus, driver module, and deps" {
     assert platform.contains("let mut __gorge_onewire_ow0_pin = esp_hal::gpio::Output::new(peripherals.GPIO4, esp_hal::gpio::Level::High, esp_hal::gpio::OutputConfig::default().with_drive_mode(esp_hal::gpio::DriveMode::OpenDrain).with_pull(esp_hal::gpio::Pull::Up)).into_flex();")
     assert platform.contains("__gorge_onewire_ow0_pin.set_input_enable(true);")
     assert platform.contains("let __gorge_room = crate::drivers::ds18b20::Ds18b20_room::new(__gorge_onewire_ow0, 0).unwrap();")
-    assert generated(artifacts, "src/context.rs").contains("room: crate::drivers::ds18b20::Ds18b20_room")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("/// From `.espf.txt`: `<ds18b20 id=\"room\" bus=\"$$ow0\" />`")
+    assert ctx.contains("pub room: crate::drivers::ds18b20::Ds18b20_room")
     assert generated(artifacts, "src/lib.rs").contains("pub mod drivers;")
     assert generated(artifacts, "src/drivers/mod.rs") == "pub mod ds18b20;\n"
     let driver = generated(artifacts, "src/drivers/ds18b20.rs")

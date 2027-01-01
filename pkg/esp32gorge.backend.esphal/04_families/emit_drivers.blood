@@ -75,6 +75,37 @@ fn addr_text(address: Option<u8>) -> str {
     "0"
 }
 
+fn driver_tag(kind: esp32gorge.core.DriverKind) -> str {
+    match kind {
+        esp32gorge.core.DriverKind.Tmp102 => "tmp102",
+        esp32gorge.core.DriverKind.Sht31 => "sht31",
+        esp32gorge.core.DriverKind.Ads1115 => "ads1115",
+        esp32gorge.core.DriverKind.Bq27220 => "bq27220",
+        esp32gorge.core.DriverKind.Tmp123 => "tmp123",
+        esp32gorge.core.DriverKind.Mhz19b => "mhz19b",
+    }
+}
+
+fn device_doc(device: esp32gorge.core.BusDeviceComponent, bus_id: str) -> str {
+    if device.kind == esp32gorge.core.DriverKind.Tmp123 {
+        let cs = if device.cs is .Some(pin) {
+            " cs=\"gpio${pin}\""
+        } else {
+            ""
+        }
+        return "From `.espf.txt`: `<tmp123 id=\"${device.id}\" bus=\"${espf_ref_text(bus_id)}\"${cs} />`"
+    }
+    if device.kind == esp32gorge.core.DriverKind.Mhz19b {
+        return "From `.espf.txt`: `<mhz19b id=\"${device.id}\" bus=\"${espf_ref_text(bus_id)}\" />`"
+    }
+    let address = if device.address is .Some(value) {
+        " address=\"${value}\""
+    } else {
+        ""
+    }
+    "From `.espf.txt`: `<${driver_tag(device.kind)} id=\"${device.id}\" bus=\"${espf_ref_text(bus_id)}\"${address} />`"
+}
+
 fn device_rust_type(
     kind: esp32gorge.core.DriverKind,
     bus_id: str,
@@ -136,7 +167,9 @@ pub fn emit_bus_device(
     let local = "__gorge_${device.id}"
     let kind = device.kind
     let rust_type = device_rust_type(kind, bus_id, shared, runtime)
-    out.context_field = Option.Some(ContextField.new(device.id, rust_type))
+    let field = ContextField.new(device.id, rust_type)
+    field.doc = device_doc(device, bus_id)
+    out.context_field = Option.Some(field)
     push_driver_crate_deps(mut out, kind, runtime)
     let bus_expr = device_bus_expr(kind, bus_id, shared, runtime)
 

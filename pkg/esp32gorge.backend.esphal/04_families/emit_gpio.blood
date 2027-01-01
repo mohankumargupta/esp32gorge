@@ -25,6 +25,19 @@ pub fn emit_gpio_component(
         out.init_stmts.push("let ${local} = Input::new(peripherals.GPIO${comp.pin}, InputConfig::default());")
     }
     let field = ContextField.new(comp.id, gpio_rust_type(comp.direction))
+    field.doc = "From `.espf.txt`: `<gpio id=\"${comp.id}\" gpio=\"gpio${comp.pin}\" />`"
+    if comp.role == esp32gorge.core.GpioRole.Led {
+        field.doc = "From `.espf.txt`: `<led id=\"${comp.id}\" gpio=\"gpio${comp.pin}\" />`"
+    } else if comp.role == esp32gorge.core.GpioRole.Button {
+        field.doc = "From `.espf.txt`: `<button id=\"${comp.id}\" gpio=\"gpio${comp.pin}\" />`"
+    } else {
+        let direction = if comp.direction == esp32gorge.core.GpioDirection.Output {
+            "output"
+        } else {
+            "input"
+        }
+        field.doc = "From `.espf.txt`: `<gpio id=\"${comp.id}\" gpio=\"gpio${comp.pin}\" direction=\"${direction}\" />`"
+    }
     field.imports.push("#[allow(unused_imports)]\nuse esp_hal::gpio::{Input, Output};\n")
     out.context_field = Option.Some(field)
     out

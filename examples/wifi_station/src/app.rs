@@ -1,9 +1,9 @@
 use crate::Context;
 
-pub async fn run(mut ctx: Context) -> ! {
+pub async fn run(ctx: Context) -> ! {
     loop {
-        let _ = ctx.radio();
+        let _ = &ctx.radio;
         log::info!("wifi station ready");
-        ctx.delay().sleep_ms(1000).await;
+        ctx.delay.sleep_ms(1000).await;
     }
 }

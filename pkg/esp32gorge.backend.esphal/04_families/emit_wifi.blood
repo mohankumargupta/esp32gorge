@@ -171,7 +171,9 @@ pub fn emit_wifi_component(
     chip: str,
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
-    out.context_field = Option.Some(ContextField.new(wifi.id, "crate::wifi_${wifi.id}::WifiStation"))
+    let field = ContextField.new(wifi.id, "crate::wifi_${wifi.id}::WifiStation")
+    field.doc = "From `.espf.txt`: `<wifi id=\"${wifi.id}\" />`"
+    out.context_field = Option.Some(field)
     out.deps.push(CargoDep {
         name: "esp-alloc",
         version: "0.12.0",

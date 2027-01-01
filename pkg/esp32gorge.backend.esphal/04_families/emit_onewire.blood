@@ -34,7 +34,9 @@ pub fn emit_ds18b20_device(
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
     let rust_type = ds18b20_wrapper_type(device.id)
-    out.context_field = Option.Some(ContextField.new(device.id, rust_type.clone()))
+    let field = ContextField.new(device.id, rust_type.clone())
+    field.doc = "From `.espf.txt`: `<ds18b20 id=\"${device.id}\" bus=\"${espf_ref_text(device.bus_id)}\" />`"
+    out.context_field = Option.Some(field)
     out.deps.push(CargoDep { name: "one-wire-bus", version: "1.0", features: [] })
     out.deps.push(CargoDep { name: "ds18b20", version: "1.0", features: [] })
     out.init_stmts.push("let __gorge_${device.id} = ${rust_type}::new(__gorge_onewire_${device.bus_id}, ${device.ordinal}).unwrap();")

@@ -25,10 +25,13 @@ pub fn emit_context(runtime: esp32gorge.core.ExecutionModel, emissions: Vec<Comp
         out.push(imp)
     }
 
-    out.push("\npub struct Context {\n    delay: Delay,\n")
+    out.push("\n/// Runtime and hardware handles declared by this project's `.espf.txt`.\npub struct Context {\n    /// Built-in millisecond delay helper.\n    pub delay: Delay,\n")
     for em in emissions {
         if em.context_field is .Some(field) {
-            out.push("    ${field.name}: ${field.rust_type},\n")
+            if field.doc.len() > 0 {
+                out.push("    /// ${field.doc}\n")
+            }
+            out.push("    pub ${field.name}: ${field.rust_type},\n")
         }
     }
     out.push("}\n\nimpl Context {\n")
@@ -48,12 +51,6 @@ pub fn emit_context(runtime: esp32gorge.core.ExecutionModel, emissions: Vec<Comp
             }
         }
         out.push("        }\n    }\n")
-    }
-    out.push("\n    pub fn delay(&self) -> &Delay {\n        &self.delay\n    }\n")
-    for em in emissions {
-        if em.context_field is .Some(field) {
-            out.push("\n    pub fn ${field.name}(&mut self) -> &mut ${field.rust_type} {\n        &mut self.${field.name}\n    }\n")
-        }
     }
     out.push("}\n")
     out

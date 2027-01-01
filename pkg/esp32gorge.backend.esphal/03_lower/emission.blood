@@ -8,6 +8,8 @@ pub struct ContextField {
     pub name: str,
     pub rust_type: str,
     pub imports: Vec<str>,
+    // One-line ESPF summary emitted as the field's rustdoc comment.
+    pub doc: str,
 }
 
 pub fn ContextField.new(name: str, rust_type: str) -> ContextField {
@@ -15,7 +17,15 @@ pub fn ContextField.new(name: str, rust_type: str) -> ContextField {
         name: name.clone(),
         rust_type: rust_type.clone(),
         imports: [],
+        doc: "",
     }
+}
+
+// Formats a `$id` reference for display in generated doc comments.
+pub fn espf_ref_text(id: str) -> str {
+    let out: str = "$$"
+    out.push(id)
+    out
 }
 
 @derive(std.Eq, std.Show)

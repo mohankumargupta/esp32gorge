@@ -2,6 +2,6 @@ use crate::Context;
 
 pub fn run(ctx: Context) -> ! {
     loop {
-        ctx.delay().sleep_ms(500);
+        ctx.delay.sleep_ms(500);
     }
 }

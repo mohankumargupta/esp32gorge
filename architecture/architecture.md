@@ -76,7 +76,7 @@ Instead of building `SystemIR` first and running O(N²) post-hoc checks in `vali
   * `policy: SystemPolicy` (`runtime: Blocking | Async`, `console`, `logger`, `panic`, `alloc`, `hal_unstable`)
   * `components: Vec<Component>` — a closed algebraic `enum` (`Gpio`, `I2cBus`, `SpiBus`, `UartBus`, `PwmTimer`, `PwmChannel`, `AdcChannel`, `BusDevice`, `Wifi`, …) indexed by `@derive(Copy) NodeId { pub id: u32 }` (Blood has no tuple structs)
   * `edges: Vec<DepEdge>` (`from: NodeId, to: NodeId` — e.g. `BusDevice -> I2cBus`, `PwmChannel -> PwmTimer`, `Wifi -> Async + Alloc`)
-  * `exports: Vec<ContextExport>` — **one unified list** of everything exposed on `ctx.<id>()` (LEDs, buttons, raw pins, I2C/SPI/UART devices, PWM channels, ADC readers)
+  * `exports: Vec<ContextExport>` — **one unified list** of everything exposed as a public `Context` field `ctx.<id>` (LEDs, buttons, raw pins, I2C/SPI/UART devices, PWM channels, ADC readers)
 
 ---
 
@@ -90,6 +90,7 @@ pub struct ContextField {
     pub name: str,
     pub rust_type: str,
     pub imports: Vec<str>,          // imports required only by this context field
+    pub doc: str,                   // ESPF declaration shown in rustdoc/IDE hover
 }
 
 pub struct ComponentEmission {
@@ -115,7 +116,7 @@ pub struct ComponentEmission {
   * Raw driver files (`src/drivers/tmp123.rs`, `src/drivers/mhz19b.rs`) are parameterized cleanly via a shared core helper + thin async/blocking wrapper trait, emitted into `src/drivers/` only when referenced.
 
 #### D. Zero Variable Shadowing & Zero Sentinel Values
-* All compiler-generated locals inside `platform::run()` use reserved prefixes (`__hal_periph`, `__hal_timg0`, `__bus_i2c0`, `__dev_temp_a`). User `id`s only become `Context` field/method names (`ctx.temp_a()`).
+* All compiler-generated locals inside `platform::run()` use reserved prefixes (`__hal_periph`, `__hal_timg0`, `__bus_i2c0`, `__dev_temp_a`). User `id`s only become public `Context` field names (`ctx.temp_a`).
 * `Option<u8>` / `Option<u64>` stay `Option` all the way to Rust emission (`Some(...)` vs `None`), eliminating the `cs = 0` vs `gpio0` sentinel bug.
 
 #### E. Multi-Backend via `service Backend` + `layer`

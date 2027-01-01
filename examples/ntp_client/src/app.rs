@@ -1,9 +1,9 @@
 use crate::Context;
 
-pub async fn run(mut ctx: Context) -> ! {
-    ctx.radio().wait_connected().await;
+pub async fn run(ctx: Context) -> ! {
+    ctx.radio.wait_connected().await;
     loop {
-        match ctx.clock().sync().await {
+        match ctx.clock.sync().await {
             Ok(time) => {
                 log::info!("ntp synced: {} s", time.unix_seconds);
             }
@@ -11,6 +11,6 @@ pub async fn run(mut ctx: Context) -> ! {
                 log::warn!("ntp sync failed: {:?}", error);
             }
         }
-        ctx.delay().sleep_ms(60_000).await;
+        ctx.delay.sleep_ms(60_000).await;
     }
 }

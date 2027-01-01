@@ -4,14 +4,14 @@ use embedded_ads111x::InputMultiplexer;
 
 pub async fn run(mut ctx: Context) -> ! {
     loop {
-        let soc = ctx.gauge().read_word(command::RELATIVE_STATE_OF_CHARGE).await;
-        let mv = ctx.gauge().read_word(command::VOLTAGE).await;
+        let soc = ctx.gauge.read_word(command::RELATIVE_STATE_OF_CHARGE).await;
+        let mv = ctx.gauge.read_word(command::VOLTAGE).await;
         match (soc, mv) {
             (Ok(soc), Ok(mv)) => log::info!("bq27220 soc={} mv={}", soc, mv),
             _ => log::error!("bq27220 read failed"),
         }
         match ctx
-            .adc()
+            .adc
             .read_single_voltage(Some(InputMultiplexer::AIN0GND))
             .await
         {
@@ -21,6 +21,6 @@ pub async fn run(mut ctx: Context) -> ! {
             }
             Err(_) => log::error!("ads1115 read failed"),
         }
-        ctx.delay().sleep_ms(1000).await;
+        ctx.delay.sleep_ms(1000).await;
     }
 }

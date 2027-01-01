@@ -340,8 +340,8 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
   unit fails with `PeripheralConflict`.
 - ADC2 conflicts with Wi-Fi on silicon that exposes it; the resolver rejects
   that combination with `Adc2WifiConflict`.
-- The device is exposed on `Context` as `ctx.<id>()` with a `read()` method for
-  both blocking and async runtimes.
+- The device is exposed on `Context` as the field `ctx.<id>` with a `read()`
+  method for both blocking and async runtimes.
 
 ### 2.7 Addressable LEDs (`# devices` `<ws2812>`)
 
@@ -361,8 +361,8 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
 - Sensors on the same bus are numbered in declaration order and matched to
   addresses found by a Search ROM at startup. If fewer sensors are found than
   declared, initialization panics.
-- The device is exposed on `Context` as `ctx.<id>()` with `read_data()` and
-  `read_temperature()` (`f32` degrees Celsius), using the `ds18b20` and
+- The device is exposed on `Context` as the field `ctx.<id>` with `read_data()`
+  and `read_temperature()` (`f32` degrees Celsius), using the `ds18b20` and
   `one-wire-bus` crates. Both methods return a per-device `Result` error type.
   Conversion waits are blocking (`Delay`) in blocking projects and use an
   `embassy-time` timer in async projects; the short 1-Wire bit slots remain a
@@ -376,7 +376,8 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
 - Wi-Fi requires explicit prerequisites: `runtime="async"` and
   `<memory alloc="true" />`. Missing prerequisites produce actionable
   diagnostics rather than silently changing policy.
-- The device is exposed on `Context` as `ctx.<id>()` as a `WifiStation`. The
+- The device is exposed on `Context` as the field `ctx.<id>` of type
+  `WifiStation`. The
   generated station owns an `embassy-net` DHCP stack; `wait_connected().await`
   waits for link and an address, and `stack()` exposes the stack to services.
 
@@ -411,7 +412,7 @@ devices use a chip-select pin with `cs`:
   shared-bus wrapper crates when a bus is shared. TMP123 is a raw SPI driver and
   MH-Z19B is a raw UART driver: the generated `Context` talks to them over
   `esp-hal` SPI and UART, so they add no crate.
-- The device is exposed on `Context` as `ctx.<id>()`. TMP123 exposes
+- The device is exposed on `Context` as the field `ctx.<id>`. TMP123 exposes
   `read_temperature()` (`f32`) and `read_raw()` (`u16`). MH-Z19B exposes
   `read_co2()` (`u16`, ppm).
 
@@ -419,17 +420,17 @@ devices use a chip-select pin with `cs`:
 
 #### `<led>` and `<button>`
 - `id` *(required)* — unique Rust-safe identifier; also names the generated
-  `Context` accessor (`ctx.<id>()`).
+  `Context` field (`ctx.<id>`).
 - `gpio` *(required)* — the physical pin name, for example `gpio="gpio6"`.
   Bare numbers, `pin`, and `$id` references are rejected.
-- `<led>` requires an output pin (`ctx.<id>()` returns `&mut Output<'static>`);
-  `<button>` requires an input pin (`&mut Input<'static>`).
+- `<led>` requires an output pin (`ctx.<id>` is an `Output<'static>`);
+  `<button>` requires an input pin (`Input<'static>`).
 - A device consumes that pin's exclusive ownership; binding two devices to the
   same pin fails Stage 2 with both owners named.
 
 #### `<gpio>` *(raw pin escape hatch)*
 - `id` *(required)* — unique Rust-safe identifier; names the generated
-  `Context` accessor (`ctx.<id>()`).
+  `Context` field (`ctx.<id>`).
 - `gpio` *(required)* — the physical pin name, for example `gpio="gpio4"`.
 - `direction` *(required)* — `"input"` or `"output"`.
 - Exposes a raw linearly-owned pin on `Context` as a hardware escape hatch.
@@ -448,7 +449,7 @@ devices use a chip-select pin with `cs`:
   `NtpRequiresWifi`; the resolver never invents a Wi-Fi configuration.
 - Init ordering follows the dependency edge: the Wi-Fi station is constructed
   before the NTP client receives its `stack()`.
-- The service is exposed on `Context` as `ctx.<id>()` (`NtpClient`):
+- The service is exposed on `Context` as the field `ctx.<id>` (`NtpClient`):
   - `sync().await` queries the configured server and, on success, anchors the
     reported Unix time to the monotonic clock;
   - `now()` reads the last synced time plus elapsed monotonic time with no I/O;
@@ -462,6 +463,15 @@ devices use a chip-select pin with `cs`:
   project's `Cargo.toml`.
 
 ### 2.13 Cross-Cutting Rules
+
+#### Context Fields
+- Every exported component becomes a public field on the generated `Context`
+  named after its `id` (for example `ctx.room`, `ctx.strip`, `ctx.clock`), with
+  a rustdoc comment showing the `.espf.txt` declaration it came from.
+- Fields are independently borrowable (`ctx.room` can be held mutably while
+  `ctx.delay` is used), and `ctx.delay` is the built-in millisecond delay
+  helper. The identifier `delay` is reserved and cannot be used as an element
+  `id`.
 
 #### Explicit Over Implicit (Require, Don't Silently Infer)
 - System policies in `# esp32gorge` are declared explicitly in domain terms:

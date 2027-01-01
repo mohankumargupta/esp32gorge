@@ -28,7 +28,9 @@ pub fn emit_adc_channel(
     let out = ComponentEmission.empty()
     out.deps.push(CargoDep { name: "nb", version: "1.1.0", features: [] })
     let rust_type = adc_wrapper_type(channel.id)
-    out.context_field = Option.Some(ContextField.new(channel.id, rust_type.clone()))
+    let field = ContextField.new(channel.id, rust_type.clone())
+    field.doc = "From `.espf.txt`: `<adc id=\"${channel.id}\" gpio=\"gpio${channel.pin}\" />`"
+    out.context_field = Option.Some(field)
     let unit = adc_unit_number(channel.unit)
     out.init_stmts.push("let mut __gorge_adc_cfg_${channel.id} = esp_hal::analog::adc::AdcConfig::new();")
     out.init_stmts.push("let __gorge_adc_pin_${channel.id} = __gorge_adc_cfg_${channel.id}.enable_pin(peripherals.GPIO${channel.pin}, esp_hal::analog::adc::Attenuation::_11dB);")

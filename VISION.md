@@ -25,7 +25,7 @@ The project began as ESPForge (implemented in Rust). Rebuilding it in Blood as E
 
 ### 3.1 Configuration Describes Hardware & Intent; Rust Describes Behavior
 - **ESPF (`.espf.txt`) is strictly declarative** (see `docs/003-espf-format.md`). It describes the chip, system policies, physical peripherals, connected devices, and software services. **ESPF must never contain executable application code** (no inline expressions or `lambda:` blocks).
-- **`src/app.rs` is ordinary Rust.** Application logic lives beside the configuration and interacts with a generated `Context` exposing typed, logical handles (`ctx.delay()`, `ctx.led()`, `ctx.sensor()`, etc.).
+- **`src/app.rs` is ordinary Rust.** Application logic lives beside the configuration and interacts with a generated `Context` exposing typed, logical handles as public fields (`ctx.delay`, `ctx.led`, `ctx.sensor`, etc.), each documented with the ESPF declaration it came from.
 
 ### 3.2 Explicit Over Implicit: Require, Don't Silently Infer
 Capabilities that materially alter execution model, memory footprint, or runtime behavior (such as async execution, heap allocation, or unstable HAL APIs) **must be declared explicitly** in `.espf.txt`.

@@ -487,6 +487,9 @@ pub fn identifier_error(name: str) -> Option<str> {
     if is_rust_keyword(name) {
         return Option.Some("identifier '${name}' is a Rust keyword")
     }
+    if name == "delay" {
+        return Option.Some("identifier 'delay' is reserved for the built-in Context delay helper")
+    }
     let i: u64 = 0
     while i < name.len() {
         let b = name.byte(i)
