@@ -1,0 +1,45 @@
+namespace esp32gorge.backend.esphal
+
+// Wi-Fi station emitter. Prerequisites (async runtime and heap allocator) are
+// checked in core; this emitter brings up the radio, sets the station config,
+// and starts connecting.
+
+fn rust_string_literal(value: str) -> str {
+    let escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
+    "\"${escaped}\""
+}
+
+pub fn emit_wifi_component(
+    wifi: esp32gorge.core.WifiComponent,
+    chip: str,
+) -> ComponentEmission {
+    let out = ComponentEmission.empty()
+    let rust_type = "esp_radio::wifi::WifiController<'static>"
+    out.context_field = Option.Some(ContextField { name: wifi.id.clone(), rust_type: rust_type })
+    out.deps.push(CargoDep {
+        name: "esp-alloc",
+        version: "0.12.0",
+        features: [chip.clone()],
+    })
+    out.deps.push(CargoDep {
+        name: "esp-radio",
+        version: "1.0.0-rc.0",
+        features: [chip.clone(), "wifi", "esp-alloc", "unstable"],
+    })
+    out.deps.push(CargoDep {
+        name: "esp-rtos",
+        version: "0.5.0",
+        features: [chip.clone(), "esp-radio", "esp-alloc"],
+    })
+    let local = "__gorge_${wifi.id}"
+    out.init_stmts.push("let mut ${local} = esp_radio::wifi::WifiController::new(peripherals.WIFI, esp_radio::wifi::ControllerConfig::default()).unwrap();")
+    let auth = if wifi.password.len() == 0 {
+        "esp_radio::wifi::AuthenticationMethodConfig::Open"
+    } else {
+        "esp_radio::wifi::AuthenticationMethodConfig::Wpa2Personal(${rust_string_literal(wifi.password)}.try_into().unwrap())"
+    }
+    out.init_stmts.push("let ${local}_station = esp_radio::wifi::Config::Station(esp_radio::wifi::sta::StationConfig::default().with_ssid(${rust_string_literal(wifi.ssid)}.try_into().unwrap()).with_authentication(${auth}));")
+    out.init_stmts.push("${local}.set_config(&${local}_station).unwrap();")
+    out.init_stmts.push("let _ = ${local}.connect_async().await;")
+    out
+}

@@ -241,6 +241,8 @@ pub fn resolve_buses(
                 ResolveErrorKind.UnknownTag,
                 "<gpio> is not a peripheral; declare it in # devices",
             )
+        } else if el.tag == "ledc" || el.tag == "wifi" {
+            // Resolved by resolve_pwm and resolve_wifi.
         } else {
             Ledger.emit_error(
                 el.span,

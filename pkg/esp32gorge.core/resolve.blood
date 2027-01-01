@@ -62,6 +62,9 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
 
     resolve_gpio(project, subs, mut board, mut ir)
     resolve_buses(project, subs, mut board, mut ir)
+    resolve_pwm(project, subs, mut board, mut ir)
+    resolve_wifi(project, subs, mut ir)
+    resolve_adc(project, subs, mut board, mut ir)
     resolve_devices(project, subs, mut board, mut ir)
     ir
 }

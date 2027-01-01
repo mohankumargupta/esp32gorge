@@ -29,10 +29,62 @@ fn find_bus_node(
             }
             esp32gorge.core.Component.Gpio(_) => {}
             esp32gorge.core.Component.BusDevice(_) => {}
+            esp32gorge.core.Component.PwmTimer(_) => {}
+            esp32gorge.core.Component.PwmChannel(_) => {}
+            esp32gorge.core.Component.AdcChannel(_) => {}
+            esp32gorge.core.Component.Wifi(_) => {}
         }
         i = i + 1
     }
     Option.None
+}
+
+fn find_timer_node(
+    ir: esp32gorge.core.SystemIR,
+    nodes: Vec<u32>,
+    timer_id: str,
+) -> Option<u32> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            esp32gorge.core.Component.PwmTimer(timer) => {
+                if timer.id == timer_id {
+                    return Option.Some(nodes[i])
+                }
+            }
+            esp32gorge.core.Component.Gpio(_) => {}
+            esp32gorge.core.Component.I2cBus(_) => {}
+            esp32gorge.core.Component.SpiBus(_) => {}
+            esp32gorge.core.Component.UartBus(_) => {}
+            esp32gorge.core.Component.BusDevice(_) => {}
+            esp32gorge.core.Component.PwmChannel(_) => {}
+            esp32gorge.core.Component.AdcChannel(_) => {}
+            esp32gorge.core.Component.Wifi(_) => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+fn has_adc_channels(ir: esp32gorge.core.SystemIR) -> bool {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            esp32gorge.core.Component.AdcChannel(_) => { return true }
+            esp32gorge.core.Component.Gpio(_) => {}
+            esp32gorge.core.Component.I2cBus(_) => {}
+            esp32gorge.core.Component.SpiBus(_) => {}
+            esp32gorge.core.Component.UartBus(_) => {}
+            esp32gorge.core.Component.BusDevice(_) => {}
+            esp32gorge.core.Component.PwmTimer(_) => {}
+            esp32gorge.core.Component.PwmChannel(_) => {}
+            esp32gorge.core.Component.Wifi(_) => {}
+        }
+        i = i + 1
+    }
+    false
 }
 
 pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact> fails { esp32gorge.core.LowerError } {
@@ -105,6 +157,43 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 }
                 comp_nodes.push(node)
             }
+            esp32gorge.core.Component.PwmTimer(timer) => {
+                let id = timer.id.clone()
+                let emission = emit_pwm_timer(timer)
+                emissions.push(emission)
+                let node = dag.add_node(InitStage.BusOrTimer, id)
+                dag.add_edge(anchor, node)
+                comp_nodes.push(node)
+            }
+            esp32gorge.core.Component.PwmChannel(channel) => {
+                let id = channel.id.clone()
+                let timer_id = channel.timer_id.clone()
+                let emission = emit_pwm_channel(channel)
+                emissions.push(emission)
+                let node = dag.add_node(InitStage.DeviceOrChannel, id)
+                dag.add_edge(anchor, node)
+                let maybe_timer = find_timer_node(ir, comp_nodes, timer_id)
+                if maybe_timer is .Some(timer_node) {
+                    dag.add_edge(timer_node, node)
+                }
+                comp_nodes.push(node)
+            }
+            esp32gorge.core.Component.AdcChannel(channel) => {
+                let id = channel.id.clone()
+                let emission = emit_adc_channel(channel, runtime)
+                emissions.push(emission)
+                let node = dag.add_node(InitStage.DeviceOrChannel, id)
+                dag.add_edge(anchor, node)
+                comp_nodes.push(node)
+            }
+            esp32gorge.core.Component.Wifi(wifi) => {
+                let id = wifi.id.clone()
+                let emission = emit_wifi_component(wifi, ir.policy.chip)
+                emissions.push(emission)
+                let node = dag.add_node(InitStage.DeviceOrChannel, id)
+                dag.add_edge(anchor, node)
+                comp_nodes.push(node)
+            }
         }
         i = i + 1
     }
@@ -161,6 +250,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
 
     let artifacts: Vec<esp32gorge.core.Artifact> = []
     let has_drivers = extra_files.len() > 0
+    let has_adc = has_adc_channels(ir)
     artifacts.push(esp32gorge.core.Artifact.new("Cargo.toml", emit_cargo_toml(ir.policy, deps)))
     artifacts.push(esp32gorge.core.Artifact.new(".cargo/config.toml", emit_cargo_config(hal_target)))
     artifacts.push(esp32gorge.core.Artifact.new(".cargo/esp-config.toml", emit_esp_config()))
@@ -168,7 +258,8 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
     artifacts.push(esp32gorge.core.Artifact.new("rust-toolchain.toml", emit_rust_toolchain(hal_target)))
     artifacts.push(esp32gorge.core.Artifact.new(".gitignore", emit_gitignore()))
     artifacts.push(esp32gorge.core.Artifact.new(".clippy.toml", emit_clippy_toml()))
-    artifacts.push(esp32gorge.core.Artifact.new("src/lib.rs", emit_lib_rs(runtime, has_drivers)))
+    let modules = CrateModules { has_drivers: has_drivers, has_adc: has_adc }
+    artifacts.push(esp32gorge.core.Artifact.new("src/lib.rs", emit_lib_rs(runtime, modules)))
     artifacts.push(esp32gorge.core.Artifact.new("src/bin/main.rs", emit_main_rs(ir.policy)))
     artifacts.push(esp32gorge.core.Artifact.new("src/platform.rs", emit_platform(ir, emissions, dag, schedule)))
     artifacts.push(esp32gorge.core.Artifact.new("src/context.rs", emit_context(runtime, emissions)))
@@ -179,6 +270,9 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             mod_rs.push("pub mod ${name};\n")
         }
         artifacts.push(esp32gorge.core.Artifact.new("src/drivers/mod.rs", mod_rs))
+    }
+    if has_adc {
+        artifacts.push(esp32gorge.core.Artifact.new("src/adc.rs", emit_adc_module(ir, runtime)))
     }
     for extra in extra_files {
         artifacts.push(extra.clone())

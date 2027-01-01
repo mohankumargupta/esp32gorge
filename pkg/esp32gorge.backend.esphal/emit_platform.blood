@@ -50,6 +50,18 @@ pub fn emit_platform(
     }
     out.push("    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());\n")
     out.push("    let peripherals = esp_hal::init(config);\n\n")
+    let has_wifi = false
+    for em in emissions {
+        if em.context_field is .Some(field) {
+            if field.rust_type.contains("WifiController") {
+                has_wifi = true
+            }
+        }
+    }
+    if has_wifi {
+        out.push("    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);\n")
+        out.push("    esp_alloc::heap_allocator!(size: 36 * 1024);\n")
+    }
     if ir.policy.console == esp32gorge.core.ConsoleOutput.Uart {
         out.push("    esp_log::init_uart!(peripherals);\n")
     } else {

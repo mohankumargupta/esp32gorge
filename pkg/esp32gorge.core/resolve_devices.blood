@@ -60,6 +60,10 @@ fn bus_device_count(ir: SystemIR, bus_id: str) -> u64 {
             Component.I2cBus(_) => {}
             Component.SpiBus(_) => {}
             Component.UartBus(_) => {}
+            Component.PwmTimer(_) => {}
+            Component.PwmChannel(_) => {}
+            Component.AdcChannel(_) => {}
+            Component.Wifi(_) => {}
         }
         i = i + 1
     }
@@ -227,7 +231,7 @@ pub fn resolve_devices(
     let i: u64 = 0
     while i < section.elements.len() {
         let el = section.elements[i]
-        if el.tag != "led" && el.tag != "button" && el.tag != "gpio" {
+        if el.tag != "led" && el.tag != "button" && el.tag != "gpio" && el.tag != "pwm" && el.tag != "adc" {
             resolve_device_element(el, subs, mut board, mut ir)
         }
         i = i + 1

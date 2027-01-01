@@ -19,6 +19,10 @@ pub fn bus_device_count(ir: esp32gorge.core.SystemIR, bus_id: str) -> u64 {
             esp32gorge.core.Component.I2cBus(_) => {}
             esp32gorge.core.Component.SpiBus(_) => {}
             esp32gorge.core.Component.UartBus(_) => {}
+            esp32gorge.core.Component.PwmTimer(_) => {}
+            esp32gorge.core.Component.PwmChannel(_) => {}
+            esp32gorge.core.Component.AdcChannel(_) => {}
+            esp32gorge.core.Component.Wifi(_) => {}
         }
         i = i + 1
     }

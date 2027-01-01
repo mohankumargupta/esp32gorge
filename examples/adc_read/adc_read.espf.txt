@@ -1,0 +1,17 @@
+====================
+ADC READ EXAMPLE
+====================
+
+# esp32gorge
+  <project name="adc_read"
+           chip="esp32c3"
+           runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="uart" />
+
+# peripherals
+
+# devices
+  <adc id="light" gpio="gpio4" />
+
+# services

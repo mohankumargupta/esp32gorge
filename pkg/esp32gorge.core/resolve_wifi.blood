@@ -1,0 +1,84 @@
+namespace esp32gorge.core
+
+// Resolves `<wifi id="..." net.ssid="env:WIFI_SSID" net.pass="env:WIFI_PASS" />`.
+// Wi-Fi requires explicit async execution and a heap allocator; the resolver
+// rejects missing prerequisites instead of changing policy behind the project.
+
+pub fn resolve_wifi(
+    project: RawESP32Project,
+    subs: SubstitutionMap,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let idx = section_index(project, "peripherals")
+    let .Some(si) = idx else { return }
+    let section = project.sections[si]
+    let i: u64 = 0
+    while i < section.elements.len() {
+        let el = section.elements[i]
+        if el.tag == "wifi" {
+            let prerequisites_ok = true
+            if ir.policy.runtime != ExecutionModel.Async {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.WifiRequiresAsync,
+                    "<wifi> requires runtime=\"async\" (currently blocking)",
+                )
+                prerequisites_ok = false
+            }
+            if !ir.policy.alloc {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.WifiRequiresAlloc,
+                    "<wifi> requires <memory alloc=\"true\" /> (currently false)",
+                )
+                prerequisites_ok = false
+            }
+            let ssid = required_attr(el, "net.ssid", subs)
+            let password = required_attr(el, "net.pass", subs)
+            let credentials_ok = true
+            let ssid_value: str = ""
+            let pass_value: str = ""
+            if ssid is .Some(text) {
+                if text.len() == 0 || text.len() > 32 {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "net.ssid must be 1 to 32 bytes long",
+                    )
+                    credentials_ok = false
+                } else {
+                    ssid_value = text.clone()
+                }
+            }
+            if password is .Some(text) {
+                if text.len() > 64 {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "net.pass must be at most 64 bytes long",
+                    )
+                    credentials_ok = false
+                } else {
+                    pass_value = text.clone()
+                }
+            }
+            let id = claim_element_id(el, subs, ir)
+            let .Some(name) = id else { i = i + 1; continue }
+            if !prerequisites_ok || !credentials_ok {
+                i = i + 1
+                continue
+            }
+            if ssid is .Some(_text) && password is .Some(_text) {
+                let component = WifiComponent {
+                    id: name.clone(),
+                    ssid: ssid_value.clone(),
+                    password: pass_value.clone(),
+                    span: el.span,
+                }
+                let node = ir.push_component(Component.Wifi(component))
+                ir.add_export(name, node, ExportKind.Wifi, el.span)
+            }
+        }
+        i = i + 1
+    }
+}

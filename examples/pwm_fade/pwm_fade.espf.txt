@@ -1,0 +1,17 @@
+====================
+PWM FADE EXAMPLE
+====================
+
+# esp32gorge
+  <project name="pwm_fade"
+           chip="esp32c3"
+           runtime="blocking" />
+  <esp-generate profile="minimal" />
+
+# peripherals
+  <ledc id="ledc0" frequency="1kHz" duty_bits="8" />
+
+# devices
+  <pwm id="led" timer="$ledc0" gpio="gpio4" channel="0" duty="25" />
+
+# services

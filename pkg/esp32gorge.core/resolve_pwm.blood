@@ -1,0 +1,297 @@
+namespace esp32gorge.core
+
+// Resolves LEDC PWM timers and channels. The single LEDC block is claimed
+// once and split into shared timers and exclusive channels; each channel
+// claims its own GPIO output pin and links to its timer with a DepEdge.
+
+fn consume_ledc_tokens(move tokens: LedcTokens) {
+    let LedcTokens { timers, channels } = move tokens
+    for t in move timers {
+        let _n = LedcTimerToken.take(move t)
+    }
+    for c in move channels {
+        let _n = ChannelToken.take(move c)
+    }
+}
+
+fn count_tag(project: RawESP32Project, section: str, tag: str) -> u64 {
+    let idx = section_index(project, section)
+    let .Some(si) = idx else { return 0u64 }
+    let sec = project.sections[si]
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < sec.elements.len() {
+        if sec.elements[i].tag == tag {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    count
+}
+
+fn first_tag_span(project: RawESP32Project, section: str, tag: str) -> SpanId {
+    let idx = section_index(project, section)
+    let .Some(si) = idx else { return SpanId { id: 0u32 } }
+    let sec = project.sections[si]
+    let i: u64 = 0
+    while i < sec.elements.len() {
+        if sec.elements[i].tag == tag {
+            return sec.elements[i].span
+        }
+        i = i + 1
+    }
+    SpanId { id: 0u32 }
+}
+
+fn resolve_duty_bits(el: RawElement, subs: SubstitutionMap) -> Option<u8> needs { Ledger } {
+    let text = optional_attr(el, "duty_bits", subs)
+    let .Some(value) = text else { return Option.Some(8u8) }
+    let parsed = parse_u8_digits(value)
+    let .Some(bits) = parsed else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "duty_bits '${value}' must be a decimal number from 1 to 14",
+        )
+        return Option.None
+    }
+    if bits < 1u8 || bits > 14u8 {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "duty_bits '${value}' must be from 1 to 14",
+        )
+        return Option.None
+    }
+    Option.Some(bits)
+}
+
+fn resolve_duty_pct(el: RawElement, subs: SubstitutionMap) -> Option<u8> needs { Ledger } {
+    let text = optional_attr(el, "duty", subs)
+    let .Some(value) = text else { return Option.Some(0u8) }
+    let parsed = parse_u8_digits(value)
+    let .Some(percent) = parsed else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "duty '${value}' must be a decimal number from 0 to 100",
+        )
+        return Option.None
+    }
+    if percent > 100u8 {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "duty '${value}' must be from 0 to 100",
+        )
+        return Option.None
+    }
+    Option.Some(percent)
+}
+
+fn resolve_ledc_elements(
+    project: RawESP32Project,
+    subs: SubstitutionMap,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let idx = section_index(project, "peripherals")
+    let .Some(si) = idx else { return }
+    let section = project.sections[si]
+    let timer_index: u8 = 0
+    let i: u64 = 0
+    while i < section.elements.len() {
+        let el = section.elements[i]
+        if el.tag == "ledc" {
+            let id = claim_element_id(el, subs, ir)
+            let frequency = required_attr(el, "frequency", subs)
+            let freq: Option<u32> = if frequency is .Some(text) {
+                parse_frequency_hz(text)
+            } else {
+                Option.None
+            }
+            let duty_bits = resolve_duty_bits(el, subs)
+            let .Some(name) = id else { i = i + 1; continue }
+            let .Some(frequency_text) = frequency else { i = i + 1; continue }
+            let .Some(hz) = freq else {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "frequency '${frequency_text}' must be a frequency like '1kHz' or '20kHz'",
+                )
+                i = i + 1
+                continue
+            }
+            if hz == 0u32 {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "frequency must be greater than zero",
+                )
+                i = i + 1
+                continue
+            }
+            let .Some(bits) = duty_bits else { i = i + 1; continue }
+            let timer = PwmTimerComponent {
+                id: name.clone(),
+                timer: timer_index,
+                frequency_hz: hz,
+                duty_bits: bits,
+                span: el.span,
+            }
+            let node = ir.push_component(Component.PwmTimer(timer))
+            ir.add_export(name, node, ExportKind.PwmTimer, el.span)
+            timer_index = timer_index + 1u8
+        }
+        i = i + 1
+    }
+}
+
+fn find_timer_node(ir: SystemIR, id: str) -> Option<NodeId> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.PwmTimer(timer) => {
+                if timer.id == id {
+                    return Option.Some(NodeId { id: i.to_u32() })
+                }
+            }
+            Component.Gpio(_) => {}
+            Component.I2cBus(_) => {}
+            Component.SpiBus(_) => {}
+            Component.UartBus(_) => {}
+            Component.BusDevice(_) => {}
+            Component.PwmChannel(_) => {}
+            Component.AdcChannel(_) => {}
+            Component.Wifi(_) => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+fn resolve_pwm_elements(
+    project: RawESP32Project,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let idx = section_index(project, "devices")
+    let .Some(si) = idx else { return }
+    let section = project.sections[si]
+    let i: u64 = 0
+    while i < section.elements.len() {
+        let el = section.elements[i]
+        if el.tag == "pwm" {
+            let id = claim_element_id(el, subs, ir)
+            let pin = claim_pin_attr(mut board, el, "gpio", PinCap.Output, subs)
+            let timer_name: Option<str> = Option.None
+            let timer_ok: bool = false
+            let timer_text = required_attr(el, "timer", subs)
+            if timer_text is .Some(text) {
+                if parse_ref_name(text) is .Some(ref_name) {
+                    if ir.find_pwm_timer(ref_name) is .Some(_timer) {
+                        timer_name = Option.Some(ref_name)
+                        timer_ok = true
+                    } else {
+                        Ledger.emit_error(
+                            el.span,
+                            ResolveErrorKind.UnknownTimer,
+                            "timer '${text}' is not declared as <ledc> in # peripherals",
+                        )
+                    }
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "timer must be a reference like '$$ledc0', not '${text}'",
+                    )
+                }
+            }
+            let channel = required_attr(el, "channel", subs)
+            let channel_ok: bool = false
+            let channel_value: u8 = 0
+            if channel is .Some(text) {
+                let parsed = parse_u8_digits(text)
+                if parsed is .Some(value) {
+                    if value >= board.ledc_channel_count() {
+                        Ledger.emit_error(
+                            el.span,
+                            ResolveErrorKind.ChannelExhausted,
+                            "channel '${text}' does not exist on ${ir.policy.chip}; use 0..${board.ledc_channel_count()}",
+                        )
+                    } else {
+                        channel_ok = true
+                        channel_value = value
+                    }
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "channel '${text}' must be a decimal number",
+                    )
+                }
+            }
+            let duty = resolve_duty_pct(el, subs)
+            let .Some(name) = id else { i = i + 1; continue }
+            let .Some(pin_number) = pin else { i = i + 1; continue }
+            let .Some(timer_id) = timer_name else { i = i + 1; continue }
+            if !timer_ok || !channel_ok {
+                i = i + 1
+                continue
+            }
+            if ir.has_pwm_channel(timer_id, channel_value) {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.PeripheralConflict,
+                    "channel ${channel_value} on timer '${timer_id}' is already claimed",
+                )
+                i = i + 1
+                continue
+            }
+            let .Some(duty_pct) = duty else { i = i + 1; continue }
+            let component = PwmChannelComponent {
+                id: name.clone(),
+                timer_id: timer_id.clone(),
+                channel: channel_value,
+                pin: pin_number,
+                duty_pct: duty_pct,
+                span: el.span,
+            }
+            let node = ir.push_component(Component.PwmChannel(component))
+            if find_timer_node(ir, timer_id) is .Some(timer_node) {
+                ir.add_edge(node, timer_node)
+            }
+            ir.add_export(name, node, ExportKind.PwmChannel, el.span)
+        }
+        i = i + 1
+    }
+}
+
+pub fn resolve_pwm(
+    project: RawESP32Project,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let ledc_count = count_tag(project, "peripherals", "ledc")
+    let pwm_count = count_tag(project, "devices", "pwm")
+    if ledc_count == 0u64 && pwm_count == 0u64 {
+        return
+    }
+    if ledc_count > 0u64 {
+        let span = first_tag_span(project, "peripherals", "ledc")
+        let maybe_block = board.claim_block(BlockKind.Ledc, span)
+        let .Some(block) = maybe_block else { return }
+        let maybe_tokens = board.split_ledc(
+            block,
+            ledc_count.to_u8(),
+            pwm_count.to_u8(),
+            span,
+        )
+        let .Some(tokens) = maybe_tokens else { return }
+        consume_ledc_tokens(move tokens)
+    }
+    resolve_ledc_elements(project, subs, mut ir)
+    resolve_pwm_elements(project, subs, mut board, mut ir)
+}

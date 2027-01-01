@@ -488,3 +488,136 @@ test "rejects unknown tags in peripherals and services" {
     assert diag_has(diags, ResolveErrorKind.UnknownTag)
     assert diags.len() == 3
 }
+
+test "resolves ledc timer and pwm channel with edge and pin claim" {
+    let src = r#"# esp32gorge
+<project name="pwm" chip="esp32c3" runtime="blocking" />
+# peripherals
+<ledc id="ledc0" frequency="1kHz" duty_bits="8" />
+# devices
+<pwm id="led" timer="$ledc0" gpio="gpio4" channel="0" duty="25" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 2
+    assert ir.edges.len() == 1
+    assert ir.edges[0].from == NodeId { id: 1u32 }
+    assert ir.edges[0].to == NodeId { id: 0u32 }
+    assert ir.exports.len() == 2
+    assert ir.exports[0].kind == ExportKind.PwmTimer
+    assert ir.exports[1].kind == ExportKind.PwmChannel
+    let timer_comp = ir.components[0].clone()
+    match timer_comp {
+        Component.PwmTimer(timer) => {
+            assert timer.id == "ledc0"
+            assert timer.timer == 0u8
+            assert timer.frequency_hz == 1000u32
+            assert timer.duty_bits == 8u8
+        }
+        _ => { assert false }
+    }
+    let channel_comp = ir.components[1].clone()
+    match channel_comp {
+        Component.PwmChannel(channel) => {
+            assert channel.id == "led"
+            assert channel.timer_id == "ledc0"
+            assert channel.channel == 0u8
+            assert channel.pin == 4u8
+            assert channel.duty_pct == 25u8
+        }
+        _ => { assert false }
+    }
+}
+
+test "reports pwm timer, channel, and duty errors" {
+    let src = r#"# esp32gorge
+<project name="badpwm" chip="esp32c3" runtime="blocking" />
+# peripherals
+<ledc id="ledc0" frequency="1kHz" />
+# devices
+<pwm id="a" timer="$missing" gpio="gpio4" channel="0" />
+<pwm id="b" timer="$ledc0" gpio="gpio5" channel="9" />
+<pwm id="c" timer="$ledc0" gpio="gpio6" channel="1" duty="150" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.UnknownTimer)
+    assert diag_has(diags, ResolveErrorKind.ChannelExhausted)
+    assert diag_has(diags, ResolveErrorKind.InvalidValue)
+}
+
+test "resolves adc channel and rejects a non-adc pin" {
+    let src = r#"# esp32gorge
+<project name="adc" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<adc id="light" gpio="gpio4" />
+<adc id="bad" gpio="gpio5" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.PinCapabilityMismatch)
+    assert ir.components.len() == 1
+    let comp = ir.components[0].clone()
+    match comp {
+        Component.AdcChannel(channel) => {
+            assert channel.id == "light"
+            assert channel.pin == 4u8
+            assert channel.unit == AdcUnit.Adc1
+            assert channel.channel == 4u8
+        }
+        _ => { assert false }
+    }
+}
+
+test "wifi requires async and alloc instead of escalating policy" {
+    let src = r#"# esp32gorge
+<project name="badwifi" chip="esp32c3" runtime="blocking" />
+# peripherals
+<wifi id="radio" net.ssid="home" net.pass="secret" />
+# devices
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.WifiRequiresAsync)
+    assert diag_has(diags, ResolveErrorKind.WifiRequiresAlloc)
+    assert ir.components.len() == 0
+}
+
+test "resolves wifi with env substitutions when async and alloc are explicit" {
+    let subs = SubstitutionMap.new()
+    subs.insert("WIFI_SSID", "lab-network")
+    subs.insert("WIFI_PASS", "s3cret")
+    let src = r#"# esp32gorge
+<project name="wifi" chip="esp32c3" runtime="async" />
+<memory alloc="true" />
+# peripherals
+<wifi id="radio" net.ssid="env:WIFI_SSID" net.pass="env:WIFI_PASS" />
+# devices
+# services
+"#
+    let outcome = resolve_source(src, subs)?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 1
+    assert ir.exports.len() == 1
+    assert ir.exports[0].kind == ExportKind.Wifi
+    let comp = ir.components[0].clone()
+    match comp {
+        Component.Wifi(wifi) => {
+            assert wifi.id == "radio"
+            assert wifi.ssid == "lab-network"
+            assert wifi.password == "s3cret"
+        }
+        _ => { assert false }
+    }
+}

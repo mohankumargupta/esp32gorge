@@ -40,6 +40,10 @@ pub enum ResolveErrorKind {
     InvalidAddress,
     UnsupportedDriverMode,
     UartBusFull,
+    UnknownTimer,
+    WifiRequiresAsync,
+    WifiRequiresAlloc,
+    Adc2WifiConflict,
 }
 
 @derive(std.Eq, std.Show)

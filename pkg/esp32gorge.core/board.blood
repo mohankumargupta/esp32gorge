@@ -68,6 +68,22 @@ pub fn ChipBoard.new(chip: str) -> Option<ChipBoard> {
     Option.None
 }
 
+pub fn ChipBoard.adc_pin(board: ChipBoard, pin: u8) -> Option<(AdcUnit, u8)> {
+    if pin_caps_for(board, pin) is .Some(info) {
+        if info.adc1_channel is .Some(channel) {
+            return Option.Some((AdcUnit.Adc1, channel))
+        }
+        if info.adc2_channel is .Some(channel) {
+            return Option.Some((AdcUnit.Adc2, channel))
+        }
+    }
+    Option.None
+}
+
+pub fn ChipBoard.ledc_channel_count(board: ChipBoard) -> u8 {
+    board.capabilities.ledc_channels
+}
+
 fn pin_caps_for(board: ChipBoard, pin: u8) -> Option<PinCaps> {
     let i: u64 = 0
     while i < board.capabilities.pin_caps.len() {

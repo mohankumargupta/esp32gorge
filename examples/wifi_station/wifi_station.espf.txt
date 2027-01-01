@@ -1,0 +1,20 @@
+====================
+WIFI STATION EXAMPLE
+====================
+
+# esp32gorge
+  <project name="wifi_station"
+           chip="esp32c3"
+           runtime="async" />
+  <esp-generate profile="async" />
+  <console output="uart" />
+  <memory alloc="true" />
+
+# peripherals
+  <wifi id="radio"
+        net.ssid="env:WIFI_SSID"
+        net.pass="env:WIFI_PASS" />
+
+# devices
+
+# services

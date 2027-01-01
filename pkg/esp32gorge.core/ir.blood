@@ -98,6 +98,48 @@ pub struct BusDeviceComponent {
     pub span: SpanId,
 }
 
+@derive(Copy, std.Eq, std.Show)
+pub enum AdcUnit {
+    Adc1,
+    Adc2,
+}
+
+@derive(std.Eq, std.Show)
+pub struct PwmTimerComponent {
+    pub id: str,
+    pub timer: u8,
+    pub frequency_hz: u32,
+    pub duty_bits: u8,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
+pub struct PwmChannelComponent {
+    pub id: str,
+    pub timer_id: str,
+    pub channel: u8,
+    pub pin: u8,
+    pub duty_pct: u8,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
+pub struct AdcChannelComponent {
+    pub id: str,
+    pub pin: u8,
+    pub unit: AdcUnit,
+    pub channel: u8,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
+pub struct WifiComponent {
+    pub id: str,
+    pub ssid: str,
+    pub password: str,
+    pub span: SpanId,
+}
+
 @derive(std.Eq, std.Show)
 pub enum Component {
     Gpio(GpioComponent),
@@ -105,6 +147,10 @@ pub enum Component {
     SpiBus(BusComponent),
     UartBus(BusComponent),
     BusDevice(BusDeviceComponent),
+    PwmTimer(PwmTimerComponent),
+    PwmChannel(PwmChannelComponent),
+    AdcChannel(AdcChannelComponent),
+    Wifi(WifiComponent),
 }
 
 @derive(Copy, std.Eq, std.Show)
@@ -120,6 +166,10 @@ pub enum ExportKind {
     SpiBus,
     UartBus,
     BusDevice,
+    PwmTimer,
+    PwmChannel,
+    AdcChannel,
+    Wifi,
 }
 
 @derive(std.Eq, std.Show)
@@ -199,6 +249,10 @@ pub fn SystemIR.find_bus(ir: SystemIR, id: str) -> Option<BusComponent> {
             }
             Component.Gpio(_) => {}
             Component.BusDevice(_) => {}
+            Component.PwmTimer(_) => {}
+            Component.PwmChannel(_) => {}
+            Component.AdcChannel(_) => {}
+            Component.Wifi(_) => {}
         }
         i = i + 1
     }
@@ -227,10 +281,106 @@ pub fn SystemIR.find_bus_node(ir: SystemIR, id: str) -> Option<NodeId> {
             }
             Component.Gpio(_) => {}
             Component.BusDevice(_) => {}
+            Component.PwmTimer(_) => {}
+            Component.PwmChannel(_) => {}
+            Component.AdcChannel(_) => {}
+            Component.Wifi(_) => {}
         }
         i = i + 1
     }
     Option.None
+}
+
+pub fn SystemIR.has_wifi(ir: SystemIR) -> bool {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.Wifi(_) => { return true }
+            Component.Gpio(_) => {}
+            Component.I2cBus(_) => {}
+            Component.SpiBus(_) => {}
+            Component.UartBus(_) => {}
+            Component.BusDevice(_) => {}
+            Component.PwmTimer(_) => {}
+            Component.PwmChannel(_) => {}
+            Component.AdcChannel(_) => {}
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn SystemIR.has_adc_unit(ir: SystemIR, unit: AdcUnit) -> bool {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.AdcChannel(channel) => {
+                if channel.unit == unit {
+                    return true
+                }
+            }
+            Component.Gpio(_) => {}
+            Component.I2cBus(_) => {}
+            Component.SpiBus(_) => {}
+            Component.UartBus(_) => {}
+            Component.BusDevice(_) => {}
+            Component.PwmTimer(_) => {}
+            Component.PwmChannel(_) => {}
+            Component.Wifi(_) => {}
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn SystemIR.find_pwm_timer(ir: SystemIR, id: str) -> Option<PwmTimerComponent> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.PwmTimer(timer) => {
+                if timer.id == id {
+                    return Option.Some(timer)
+                }
+            }
+            Component.Gpio(_) => {}
+            Component.I2cBus(_) => {}
+            Component.SpiBus(_) => {}
+            Component.UartBus(_) => {}
+            Component.BusDevice(_) => {}
+            Component.PwmChannel(_) => {}
+            Component.AdcChannel(_) => {}
+            Component.Wifi(_) => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn SystemIR.has_pwm_channel(ir: SystemIR, timer_id: str, channel: u8) -> bool {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.PwmChannel(item) => {
+                if item.timer_id == timer_id && item.channel == channel {
+                    return true
+                }
+            }
+            Component.Gpio(_) => {}
+            Component.I2cBus(_) => {}
+            Component.SpiBus(_) => {}
+            Component.UartBus(_) => {}
+            Component.BusDevice(_) => {}
+            Component.PwmTimer(_) => {}
+            Component.AdcChannel(_) => {}
+            Component.Wifi(_) => {}
+        }
+        i = i + 1
+    }
+    false
 }
 
 // Rust identifier safety. User ids become Rust field names, so they must be
