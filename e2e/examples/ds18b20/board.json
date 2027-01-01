@@ -1,0 +1,8 @@
+{
+  "parts": {
+    "room": {
+      "module": "../../parts/ds18b20.wasm",
+      "pins": { "DQ": 4 }
+    }
+  }
+}

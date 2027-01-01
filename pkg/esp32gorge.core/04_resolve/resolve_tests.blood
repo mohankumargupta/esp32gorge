@@ -758,3 +758,76 @@ test "reports ws2812 length, pin, and rmt channel errors" {
     assert diag_has(diags, ResolveErrorKind.ChannelExhausted)
     assert ir.components.len() == 2
 }
+
+test "resolves onewire bus and ds18b20 sensors with ordinals" {
+    let src = r#"# esp32gorge
+<project name="onewire" chip="esp32c3" runtime="blocking" />
+# peripherals
+<onewire id="ow0" gpio="gpio4" />
+# devices
+<ds18b20 id="room" bus="$ow0" />
+<ds18b20 id="pipe" bus="$ow0" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 3
+    assert ir.exports.len() == 3
+    assert ir.exports[0].kind == ExportKind.OneWireBus
+    assert ir.exports[1].kind == ExportKind.Ds18b20
+    assert ir.exports[2].kind == ExportKind.Ds18b20
+    assert ir.edges.len() == 2
+    assert ir.edges[0].from == NodeId { id: 1u32 }
+    assert ir.edges[0].to == NodeId { id: 0u32 }
+    assert ir.edges[1].from == NodeId { id: 2u32 }
+    assert ir.edges[1].to == NodeId { id: 0u32 }
+    let bus_comp = ir.components[0].clone()
+    match bus_comp {
+        Component.OneWireBus(bus) => {
+            assert bus.id == "ow0"
+            assert bus.pin == 4u8
+        }
+        _ => { assert false }
+    }
+    let first = ir.components[1].clone()
+    match first {
+        Component.Ds18b20(sensor) => {
+            assert sensor.id == "room"
+            assert sensor.bus_id == "ow0"
+            assert sensor.ordinal == 0u8
+        }
+        _ => { assert false }
+    }
+    let second = ir.components[2].clone()
+    match second {
+        Component.Ds18b20(sensor) => {
+            assert sensor.id == "pipe"
+            assert sensor.bus_id == "ow0"
+            assert sensor.ordinal == 1u8
+        }
+        _ => { assert false }
+    }
+}
+
+test "reports onewire pin and ds18b20 bus errors" {
+    let src = r#"# esp32gorge
+<project name="bad_onewire" chip="esp32c3" runtime="blocking" />
+# peripherals
+<onewire id="ow0" gpio="gpio4" />
+<onewire id="ow1" gpio="gpio4" />
+<onewire id="badpin" gpio="4" />
+# devices
+<ds18b20 id="missing" bus="$nope" />
+<ds18b20 id="badref" bus="ow0" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.PinConflict)
+    assert diag_has(diags, ResolveErrorKind.InvalidValue)
+    assert diag_has(diags, ResolveErrorKind.UnknownBus)
+    assert ir.components.len() == 1
+}

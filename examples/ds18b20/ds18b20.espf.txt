@@ -1,0 +1,17 @@
+====================
+DS18B20 1-WIRE EXAMPLE
+====================
+
+# esp32gorge
+  <project name="ds18b20_read"
+           chip="esp32c3"
+           runtime="blocking" />
+  <console output="uart" />
+
+# peripherals
+  <onewire id="ow0" gpio="gpio4" />
+
+# devices
+  <ds18b20 id="room" bus="$ow0" />
+
+# services

@@ -60,6 +60,8 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
                 resolve_spi(el, subs, mut board, mut ir)
             } else if el.tag == "uart" {
                 resolve_uart(el, subs, mut board, mut ir)
+            } else if el.tag == "onewire" {
+                resolve_onewire_element(el, subs, mut board, mut ir)
             } else if el.tag == "ledc" {
                 if pwm_ready {
                     ledc_index = resolve_ledc_element(el, subs, ledc_index, mut ir)
@@ -99,6 +101,8 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
                 resolve_adc_element(el, subs, mut board, mut ir)
             } else if el.tag == "ws2812" {
                 resolve_ws2812_element(el, subs, mut board, mut ir)
+            } else if el.tag == "ds18b20" {
+                resolve_ds18b20_element(el, subs, mut ir)
             } else {
                 resolve_device_element(el, subs, mut board, mut ir)
             }

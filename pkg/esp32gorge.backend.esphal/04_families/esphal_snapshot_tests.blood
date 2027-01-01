@@ -879,3 +879,84 @@ test "ws2812 async snapshot emits async rmt channel and transmit" {
     assert driver.contains("pub async fn show(&mut self) -> Result<(), esp_hal::rmt::TxError>")
     assert driver.contains("self.tx.transmit_async(&frame[..index]).await")
 }
+
+const DS18B20_SRC: str = r#"# esp32gorge
+<project name="ds18b20_read" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+# peripherals
+<onewire id="ow0" gpio="gpio4" />
+# devices
+<ds18b20 id="room" bus="$ow0" />
+# services
+"#
+
+const DS18B20_ASYNC_SRC: str = r#"# esp32gorge
+<project name="ds18b20_async" chip="esp32c3" runtime="async" />
+<console output="uart" />
+# peripherals
+<onewire id="ow0" gpio="gpio4" />
+# devices
+<ds18b20 id="room" bus="$ow0" />
+# services
+"#
+
+test "ds18b20 blocking snapshot emits onewire bus, driver module, and deps" {
+    let artifacts = lower(resolve_src(DS18B20_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("static __gorge_onewire_ow0_cell: static_cell::StaticCell<critical_section::Mutex<core::cell::RefCell<one_wire_bus::OneWire<esp_hal::gpio::Flex<'static>>>>> = static_cell::StaticCell::new();")
+    assert platform.contains("let mut __gorge_onewire_ow0_pin = esp_hal::gpio::Output::new(peripherals.GPIO4, esp_hal::gpio::Level::High, esp_hal::gpio::OutputConfig::default().with_drive_mode(esp_hal::gpio::DriveMode::OpenDrain).with_pull(esp_hal::gpio::Pull::Up)).into_flex();")
+    assert platform.contains("__gorge_onewire_ow0_pin.set_input_enable(true);")
+    assert platform.contains("let __gorge_room = crate::drivers::ds18b20::Ds18b20_room::new(__gorge_onewire_ow0, 0).unwrap();")
+    assert generated(artifacts, "src/context.rs").contains("room: crate::drivers::ds18b20::Ds18b20_room")
+    assert generated(artifacts, "src/lib.rs").contains("pub mod drivers;")
+    assert generated(artifacts, "src/drivers/mod.rs") == "pub mod ds18b20;\n"
+    let driver = generated(artifacts, "src/drivers/ds18b20.rs")
+    assert driver.contains("pub struct Ds18b20_room")
+    assert driver.contains("sensor: ds18b20::Ds18b20")
+    assert driver.contains("resolution: ds18b20::Resolution")
+    assert driver.contains("for result in wire.devices(false, &mut delay)")
+    assert driver.contains("pub fn read_data(&mut self) -> core::result::Result<ds18b20::SensorData, Ds18b20_roomError>")
+    assert driver.contains("self.resolution.delay_for_measurement_time(&mut delay);")
+    assert driver.contains("pub fn read_temperature(&mut self) -> core::result::Result<f32, Ds18b20_roomError>")
+    let cargo = generated(artifacts, "Cargo.toml")
+    assert cargo.contains("static_cell = \"2.1.1\"")
+    assert cargo.contains("one-wire-bus = \"1.0\"")
+    assert cargo.contains("ds18b20 = \"1.0\"")
+}
+
+test "ds18b20 async snapshot waits with embassy timer and async methods" {
+    let artifacts = lower(resolve_src(DS18B20_ASYNC_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("static __gorge_onewire_ow0_cell: static_cell::StaticCell<critical_section::Mutex<core::cell::RefCell<one_wire_bus::OneWire<esp_hal::gpio::Flex<'static>>>>> = static_cell::StaticCell::new();")
+    assert platform.contains("let __gorge_room = crate::drivers::ds18b20::Ds18b20_room::new(__gorge_onewire_ow0, 0).unwrap();")
+    let driver = generated(artifacts, "src/drivers/ds18b20.rs")
+    assert driver.contains("pub async fn read_data(&mut self) -> core::result::Result<ds18b20::SensorData, Ds18b20_roomError>")
+    assert driver.contains("let wait_ms = self.resolution.max_measurement_time_millis() as u64;")
+    assert driver.contains("embassy_time::Timer::after(embassy_time::Duration::from_millis(wait_ms)).await;")
+    assert !driver.contains("delay_for_measurement_time")
+    assert driver.contains("pub async fn read_temperature(&mut self) -> core::result::Result<f32, Ds18b20_roomError>")
+    assert driver.contains("Ok(self.read_data().await?.temperature)")
+}
+
+test "ds18b20 snapshot supports several sensors sharing one bus" {
+    let src = r#"# esp32gorge
+<project name="ds18b20_shared" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+# peripherals
+<onewire id="ow0" gpio="gpio4" />
+# devices
+<ds18b20 id="room" bus="$ow0" />
+<ds18b20 id="pipe" bus="$ow0" />
+# services
+"#
+    let artifacts = lower(resolve_src(src)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("let __gorge_room = crate::drivers::ds18b20::Ds18b20_room::new(__gorge_onewire_ow0, 0).unwrap();")
+    assert platform.contains("let __gorge_pipe = crate::drivers::ds18b20::Ds18b20_pipe::new(__gorge_onewire_ow0, 1).unwrap();")
+    let context = generated(artifacts, "src/context.rs")
+    assert context.contains("room: crate::drivers::ds18b20::Ds18b20_room")
+    assert context.contains("pipe: crate::drivers::ds18b20::Ds18b20_pipe")
+    let driver = generated(artifacts, "src/drivers/ds18b20.rs")
+    assert driver.contains("pub struct Ds18b20_room")
+    assert driver.contains("pub struct Ds18b20_pipe")
+}

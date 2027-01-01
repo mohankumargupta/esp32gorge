@@ -1,0 +1,66 @@
+namespace esp32gorge.core
+
+// Resolves the 1-Wire peripheral bus and DS18B20 temperature sensors.
+// A 1-Wire bus claims one open-drain GPIO pin; each DS18B20 binds to that bus
+// and is assigned a search-order ordinal so several sensors can share a bus.
+
+pub fn resolve_onewire_element(
+    el: RawElement,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let id = claim_element_id(el, subs, ir)
+    let .Some(name) = id else { return }
+    let pin = claim_pin_attr(mut board, el, "gpio", PinCap.InputOutput, subs)
+    let .Some(pin_number) = pin else { return }
+    let component = OneWireBusComponent {
+        id: name.clone(),
+        pin: pin_number,
+        span: el.span,
+    }
+    let node = ir.push_component(Component.OneWireBus(component))
+    ir.add_export(name, node, ExportKind.OneWireBus, el.span)
+}
+
+pub fn resolve_ds18b20_element(
+    el: RawElement,
+    subs: SubstitutionMap,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let id = claim_element_id(el, subs, ir)
+    let .Some(name) = id else { return }
+    let bus_text = required_attr(el, "bus", subs)
+    let .Some(text) = bus_text else { return }
+    let ref_name = parse_ref_name(text)
+    let .Some(bus_name) = ref_name else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "bus must be a reference like '$$ow0', not '${text}'",
+        )
+        return
+    }
+    let found = ir.find_onewire_bus(bus_name)
+    let .Some(bus) = found else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.UnknownBus,
+            "1-Wire bus '${text}' is not declared in # peripherals with <onewire>",
+        )
+        return
+    }
+    let bus_id = bus.id.clone()
+    let bus_node = ir.find_node(bus_id)
+    let .Some(parent) = bus_node else { return }
+    let ordinal = ir.ds18b20_count(bus_id).to_u8()
+    let component = Ds18b20Component {
+        id: name.clone(),
+        bus_id: bus_id,
+        ordinal: ordinal,
+        span: el.span,
+    }
+    let node = ir.push_component(Component.Ds18b20(component))
+    ir.add_edge(node, parent)
+    ir.add_export(name, node, ExportKind.Ds18b20, el.span)
+}

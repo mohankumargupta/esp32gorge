@@ -1,0 +1,122 @@
+namespace esp32gorge.backend.esphal
+
+// 1-Wire bus and DS18B20 emitter. The bus owns one open-drain GPIO pin pulled
+// high, wrapped in a StaticCell-backed critical-section Mutex so several
+// sensors can share the wire. Each DS18B20 wrapper searches the bus for its
+// search-order address, then uses the ds18b20 and one-wire-bus crates to
+// convert and read the scratchpad. Blocking waits with Delay; async waits with
+// an embassy timer while keeping the short bit-slot exchange synchronous.
+
+fn ds18b20_bus_type() -> str {
+    "&'static critical_section::Mutex<core::cell::RefCell<one_wire_bus::OneWire<esp_hal::gpio::Flex<'static>>>>"
+}
+
+pub fn ds18b20_wrapper_type(id: str) -> str {
+    "crate::drivers::ds18b20::Ds18b20_${id}"
+}
+
+pub fn emit_onewire_bus(
+    bus: esp32gorge.core.OneWireBusComponent,
+) -> ComponentEmission {
+    let out = ComponentEmission.empty()
+    out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
+    out.deps.push(CargoDep { name: "one-wire-bus", version: "1.0", features: [] })
+    out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_onewire_${bus.id}_cell: static_cell::StaticCell<critical_section::Mutex<core::cell::RefCell<one_wire_bus::OneWire<esp_hal::gpio::Flex<'static>>>>> = static_cell::StaticCell::new();")
+    out.init_stmts.push("let mut __gorge_onewire_${bus.id}_pin = esp_hal::gpio::Output::new(peripherals.GPIO${bus.pin}, esp_hal::gpio::Level::High, esp_hal::gpio::OutputConfig::default().with_drive_mode(esp_hal::gpio::DriveMode::OpenDrain).with_pull(esp_hal::gpio::Pull::Up)).into_flex();")
+    out.init_stmts.push("__gorge_onewire_${bus.id}_pin.set_input_enable(true);")
+    out.init_stmts.push("let __gorge_onewire_${bus.id}: ${ds18b20_bus_type()} = __gorge_onewire_${bus.id}_cell.init(critical_section::Mutex::new(core::cell::RefCell::new(one_wire_bus::OneWire::new(__gorge_onewire_${bus.id}_pin).unwrap())));")
+    out
+}
+
+pub fn emit_ds18b20_device(
+    device: esp32gorge.core.Ds18b20Component,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> ComponentEmission {
+    let out = ComponentEmission.empty()
+    let rust_type = ds18b20_wrapper_type(device.id)
+    out.context_field = Option.Some(ContextField.new(device.id, rust_type.clone()))
+    out.deps.push(CargoDep { name: "one-wire-bus", version: "1.0", features: [] })
+    out.deps.push(CargoDep { name: "ds18b20", version: "1.0", features: [] })
+    out.init_stmts.push("let __gorge_${device.id} = ${rust_type}::new(__gorge_onewire_${device.bus_id}, ${device.ordinal}).unwrap();")
+    out.extra_files.push(esp32gorge.core.Artifact.new("src/drivers/ds18b20.rs", emit_ds18b20_module_chunk(device, runtime)))
+    out
+}
+
+fn emit_ds18b20_module_chunk(
+    device: esp32gorge.core.Ds18b20Component,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> str {
+    let out: str = ""
+    let id = device.id.clone()
+    let error = "Ds18b20_${id}Error"
+    let bus_type = ds18b20_bus_type()
+    out.push("#[allow(non_camel_case_types)]\npub type ${error} = one_wire_bus::OneWireError<core::convert::Infallible>;\n\n")
+    out.push("#[allow(non_camel_case_types)]\npub struct Ds18b20_${id} {\n    bus: ${bus_type},\n    sensor: ds18b20::Ds18b20,\n    resolution: ds18b20::Resolution,\n}\n\n")
+    out.push("impl Ds18b20_${id} {\n")
+    out.push("    pub(crate) fn new(bus: ${bus_type}, ordinal: u8) -> core::result::Result<Self, ${error}> {\n")
+    out.push("        let mut delay = esp_hal::delay::Delay::new();\n")
+    out.push("        let mut found: core::option::Option<one_wire_bus::Address> = core::option::Option::None;\n")
+    out.push("        critical_section::with(|cs| {\n")
+    out.push("            let mut wire = bus.borrow(cs).borrow_mut();\n")
+    out.push("            let mut index: u8 = 0;\n")
+    out.push("            for result in wire.devices(false, &mut delay) {\n")
+    out.push("                match result {\n")
+    out.push("                    Ok(address) => {\n")
+    out.push("                        if address.family_code() == ds18b20::FAMILY_CODE {\n")
+    out.push("                            if index == ordinal {\n")
+    out.push("                                found = core::option::Option::Some(address);\n")
+    out.push("                                break;\n")
+    out.push("                            }\n")
+    out.push("                            index += 1;\n")
+    out.push("                        }\n")
+    out.push("                    }\n")
+    out.push("                    Err(_) => break,\n")
+    out.push("                }\n")
+    out.push("            }\n")
+    out.push("        });\n")
+    out.push("        let Some(address) = found else {\n")
+    out.push("            return Err(one_wire_bus::OneWireError::UnexpectedResponse);\n")
+    out.push("        };\n")
+    out.push("        let sensor = ds18b20::Ds18b20::new(address)?;\n")
+    out.push("        Ok(Self {\n")
+    out.push("            bus,\n")
+    out.push("            sensor,\n")
+    out.push("            resolution: ds18b20::Resolution::Bits12,\n")
+    out.push("        })\n")
+    out.push("    }\n\n")
+
+    if is_async(runtime) {
+        out.push("    pub async fn read_data(&mut self) -> core::result::Result<ds18b20::SensorData, ${error}> {\n")
+    } else {
+        out.push("    pub fn read_data(&mut self) -> core::result::Result<ds18b20::SensorData, ${error}> {\n")
+    }
+    out.push("        let mut delay = esp_hal::delay::Delay::new();\n")
+    out.push("        critical_section::with(|cs| {\n")
+    out.push("            let mut wire = self.bus.borrow(cs).borrow_mut();\n")
+    out.push("            self.sensor.start_temp_measurement(&mut *wire, &mut delay)\n")
+    out.push("        })?;\n")
+    if is_async(runtime) {
+        out.push("        let wait_ms = self.resolution.max_measurement_time_millis() as u64;\n")
+        out.push("        embassy_time::Timer::after(embassy_time::Duration::from_millis(wait_ms)).await;\n")
+    } else {
+        out.push("        self.resolution.delay_for_measurement_time(&mut delay);\n")
+    }
+    out.push("        let data = critical_section::with(|cs| {\n")
+    out.push("            let mut wire = self.bus.borrow(cs).borrow_mut();\n")
+    out.push("            self.sensor.read_data(&mut *wire, &mut delay)\n")
+    out.push("        })?;\n")
+    out.push("        self.resolution = data.resolution;\n")
+    out.push("        Ok(data)\n")
+    out.push("    }\n\n")
+
+    if is_async(runtime) {
+        out.push("    pub async fn read_temperature(&mut self) -> core::result::Result<f32, ${error}> {\n")
+        out.push("        Ok(self.read_data().await?.temperature)\n")
+    } else {
+        out.push("    pub fn read_temperature(&mut self) -> core::result::Result<f32, ${error}> {\n")
+        out.push("        Ok(self.read_data()?.temperature)\n")
+    }
+    out.push("    }\n")
+    out.push("}\n\n")
+    out
+}

@@ -125,6 +125,21 @@ pub struct AdcChannelComponent {
 }
 
 @derive(std.Eq, std.Show)
+pub struct OneWireBusComponent {
+    pub id: str,
+    pub pin: u8,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Ds18b20Component {
+    pub id: str,
+    pub bus_id: str,
+    pub ordinal: u8,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
 pub struct Ws2812Component {
     pub id: str,
     pub pin: u8,
@@ -161,6 +176,8 @@ pub enum Component {
     PwmTimer(PwmTimerComponent),
     PwmChannel(PwmChannelComponent),
     AdcChannel(AdcChannelComponent),
+    OneWireBus(OneWireBusComponent),
+    Ds18b20(Ds18b20Component),
     Ws2812(Ws2812Component),
     Wifi(WifiComponent),
     Ntp(NtpComponent),
@@ -182,6 +199,8 @@ pub enum ExportKind {
     PwmTimer,
     PwmChannel,
     AdcChannel,
+    OneWireBus,
+    Ds18b20,
     Ws2812,
     Wifi,
     Ntp,
@@ -252,6 +271,8 @@ fn component_id(comp: Component) -> str {
         Component.PwmTimer(timer) => timer.id.clone(),
         Component.PwmChannel(channel) => channel.id.clone(),
         Component.AdcChannel(channel) => channel.id.clone(),
+        Component.OneWireBus(bus) => bus.id.clone(),
+        Component.Ds18b20(sensor) => sensor.id.clone(),
         Component.Ws2812(strip) => strip.id.clone(),
         Component.Wifi(wifi) => wifi.id.clone(),
         Component.Ntp(ntp) => ntp.id.clone(),
@@ -312,6 +333,41 @@ pub fn SystemIR.find_bus(ir: SystemIR, id: str) -> Option<BusComponent> {
         i = i + 1
     }
     Option.None
+}
+
+pub fn SystemIR.find_onewire_bus(ir: SystemIR, id: str) -> Option<OneWireBusComponent> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.OneWireBus(bus) => {
+                if bus.id == id {
+                    return Option.Some(bus)
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn SystemIR.ds18b20_count(ir: SystemIR, bus_id: str) -> u64 {
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.Ds18b20(sensor) => {
+                if sensor.bus_id == bus_id {
+                    count = count + 1
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    count
 }
 
 pub fn SystemIR.first_wifi_id(ir: SystemIR) -> Option<str> {

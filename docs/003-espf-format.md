@@ -91,8 +91,8 @@ A section header is a line containing `#`, optional horizontal whitespace
 | Section | Purpose |
 |---|---|
 | `# esp32gorge` | Project identity, execution model, console/diagnostic policies, and memory/HAL guarantees. |
-| `# peripherals` | On-chip hardware blocks and radios: `<i2c>`, `<spi>`, `<uart>`, `<ledc>`, and `<wifi>`. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
-| `# devices` | GPIO devices (`<led>`, `<button>`, raw `<gpio>`), PWM (`<pwm>`), ADC (`<adc>`), addressable LEDs (`<ws2812>`), and bus devices from `data/drivers.toml`. |
+| `# peripherals` | On-chip hardware blocks and radios: `<i2c>`, `<spi>`, `<uart>`, `<onewire>`, `<ledc>`, and `<wifi>`. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
+| `# devices` | GPIO devices (`<led>`, `<button>`, raw `<gpio>`), PWM (`<pwm>`), ADC (`<adc>`), addressable LEDs (`<ws2812>`), 1-Wire sensors (`<ds18b20>`), and bus devices from `data/drivers.toml`. |
 | `# services` | Higher-level software built atop devices/radios: `<ntp>` (an SNTP client over the Wi-Fi stack). |
 
 ### Elements
@@ -350,7 +350,25 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
 - Each strip claims an RMT transmit channel and owns its pin. The generated
   driver emits a wrapper with `set_pixel`, `clear`, `pixels`, and `show`.
 
-### 2.8 Wi-Fi (`# peripherals` `<wifi>`)
+### 2.8 1-Wire and DS18B20 (`# peripherals` `<onewire>`, `# devices` `<ds18b20>`)
+
+- `<onewire id="ow0" gpio="gpio4" />` declares a 1-Wire bus on one
+  input/output-capable pin. `id` and `gpio` are required. The pin is configured
+  open-drain with its pull-up enabled; the bus claims no on-chip peripheral
+  block, so several DS18B20 sensors can share it.
+- `<ds18b20 id="room" bus="$ow0" />` binds a DS18B20 sensor to a declared
+  `<onewire>` bus. `id` and `bus` (`$id` reference) are required.
+- Sensors on the same bus are numbered in declaration order and matched to
+  addresses found by a Search ROM at startup. If fewer sensors are found than
+  declared, initialization panics.
+- The device is exposed on `Context` as `ctx.<id>()` with `read_data()` and
+  `read_temperature()` (`f32` degrees Celsius), using the `ds18b20` and
+  `one-wire-bus` crates. Both methods return a per-device `Result` error type.
+  Conversion waits are blocking (`Delay`) in blocking projects and use an
+  `embassy-time` timer in async projects; the short 1-Wire bit slots remain a
+  critical-section exchange.
+
+### 2.9 Wi-Fi (`# peripherals` `<wifi>`)
 
 - `<wifi id="radio" net.ssid="env:WIFI_SSID" net.pass="env:WIFI_PASS" />` —
   `id`, `net.ssid` (1–32 bytes), and `net.pass` (at most 64 bytes, empty for
@@ -362,7 +380,7 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
   generated station owns an `embassy-net` DHCP stack; `wait_connected().await`
   waits for link and an address, and `stack()` exposes the stack to services.
 
-### 2.9 Bus Drivers (`# devices`)
+### 2.10 Bus Drivers (`# devices`)
 
 Devices from [`data/drivers.toml`](../data/drivers.toml) are bound to a bus with
 `bus="$bus_id"`. I2C devices use `address` (decimal or `0x`-prefixed hex); SPI
@@ -397,7 +415,7 @@ devices use a chip-select pin with `cs`:
   `read_temperature()` (`f32`) and `read_raw()` (`u16`). MH-Z19B exposes
   `read_co2()` (`u16`, ppm).
 
-### 2.10 GPIO Devices (`# devices`)
+### 2.11 GPIO Devices (`# devices`)
 
 #### `<led>` and `<button>`
 - `id` *(required)* — unique Rust-safe identifier; also names the generated
@@ -416,7 +434,7 @@ devices use a chip-select pin with `cs`:
 - `direction` *(required)* — `"input"` or `"output"`.
 - Exposes a raw linearly-owned pin on `Context` as a hardware escape hatch.
 
-### 2.11 Services (`# services`)
+### 2.12 Services (`# services`)
 
 #### `<ntp>`
 - `<ntp id="clock" server="pool.ntp.org" port="123" timeout_ms="5000" />` —
@@ -443,7 +461,7 @@ devices use a chip-select pin with `cs`:
 - The generated module adds `embassy-net` (`dns`, `udp`) and `sntpc` to the
   project's `Cargo.toml`.
 
-### 2.12 Cross-Cutting Rules
+### 2.13 Cross-Cutting Rules
 
 #### Explicit Over Implicit (Require, Don't Silently Infer)
 - System policies in `# esp32gorge` are declared explicitly in domain terms:
