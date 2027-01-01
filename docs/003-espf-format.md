@@ -330,6 +330,10 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
 - The LEDC block is split into shared timers and exclusive channels; each
   channel owns its own output pin and channel number. A channel links to its
   timer with a dependency edge so timers initialize first.
+- The device is exposed on `Context` as the field `ctx.<id>` of type `Pwm`.
+  `set_duty(percent)` accepts `0`–`100` and returns `Result<(), PwmError>` with
+  a project-local error type, so application code does not import esp-hal
+  traits.
 - The chip catalog bounds the number of LEDC timers and channels.
 
 ### 2.6 ADC (`# devices` `<adc>`)
@@ -423,8 +427,16 @@ devices use a chip-select pin with `cs`:
   `Context` field (`ctx.<id>`).
 - `gpio` *(required)* — the physical pin name, for example `gpio="gpio6"`.
   Bare numbers, `pin`, and `$id` references are rejected.
-- `<led>` requires an output pin (`ctx.<id>` is an `Output<'static>`);
-  `<button>` requires an input pin (`Input<'static>`).
+- `<led>` requires an output pin and is exposed on `Context` as a `Led`
+  wrapper. It provides `toggle()`, `set_high()`, `set_low()`, and `is_high()`.
+- `<button>` requires an input pin and is exposed on `Context` as a `Button`
+  wrapper. Buttons are active-low: the backend enables the internal pull-up, so
+  a button wired to ground reads low when pressed. Blocking projects can use
+  `is_pressed()` and `is_released()`. Async projects also get
+  `wait_for_press().await` (falling edge), `wait_for_release().await` (rising
+  edge), and `wait_for_change().await` (either edge).
+- The wrappers live in the generated crate's `gpio` module and are re-exported
+  at its root (`Button`, `Led`), so `src/app.rs` does not import esp-hal.
 - A device consumes that pin's exclusive ownership; binding two devices to the
   same pin fails Stage 2 with both owners named.
 
@@ -433,7 +445,9 @@ devices use a chip-select pin with `cs`:
   `Context` field (`ctx.<id>`).
 - `gpio` *(required)* — the physical pin name, for example `gpio="gpio4"`.
 - `direction` *(required)* — `"input"` or `"output"`.
-- Exposes a raw linearly-owned pin on `Context` as a hardware escape hatch.
+- Exposes a raw linearly-owned pin on `Context` as a hardware escape hatch:
+  `Output<'static>` or `Input<'static>` from esp-hal for applications that
+  deliberately need direct pin control.
 
 ### 2.12 Services (`# services`)
 
@@ -470,8 +484,59 @@ devices use a chip-select pin with `cs`:
   a rustdoc comment showing the `.espf.txt` declaration it came from.
 - Fields are independently borrowable (`ctx.room` can be held mutably while
   `ctx.delay` is used), and `ctx.delay` is the built-in millisecond delay
-  helper. The identifier `delay` is reserved and cannot be used as an element
-  `id`.
+  helper (`Clone + Copy`). The identifier `delay` is reserved and cannot be
+  used as an element `id`.
+- Async projects also expose `pub spawner: Spawner` on `Context` for spawning
+  Embassy tasks. Blocking projects have no spawner field.
+- Async projects include `embassy-sync = "0.8.0"` in the generated
+  `Cargo.toml`, so `src/app.rs` can use `Signal`, `Channel`, and other
+  synchronization primitives directly.
+
+#### Async Tasks and embassy-sync
+`Context` is owned by `app::run(ctx: Context) -> !`. To run multiple tasks,
+destructure `Context` and move each hardware handle or service into the task
+that owns it; do not try to share `&'static Context` or put handles behind
+locks just to access them. Coordinate tasks with ordinary Embassy statics:
+
+```rust
+use crate::{Button, Context, Delay, Led};
+use embassy_executor::task;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
+
+static BUTTON_PRESSED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+#[task]
+async fn button_task(mut button: Button) {
+    loop {
+        button.wait_for_press().await;
+        BUTTON_PRESSED.signal(());
+    }
+}
+
+#[task]
+async fn led_task(mut led: Led, delay: Delay) {
+    loop {
+        BUTTON_PRESSED.wait().await;
+        led.toggle();
+        delay.sleep_ms(100).await;
+    }
+}
+
+pub async fn run(ctx: Context) -> ! {
+    let Context { spawner, button, status_led, delay, .. } = ctx;
+    spawner.spawn(button_task(button).unwrap());
+    spawner.spawn(led_task(status_led, delay).unwrap());
+    loop {
+        core::future::pending::<()>().await;
+    }
+}
+```
+
+`Signal` stores only the latest untaken value, so presses that arrive during
+the LED task's delay coalesce into one. Use
+`embassy_sync::channel::Channel<CriticalSectionRawMutex, (), N>` when every
+event must be queued.
 
 #### Explicit Over Implicit (Require, Don't Silently Infer)
 - System policies in `# esp32gorge` are declared explicitly in domain terms:

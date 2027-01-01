@@ -12,19 +12,109 @@ fn gpio_rust_type(direction: esp32gorge.core.GpioDirection) -> str {
     }
 }
 
+fn emit_gpio_module(runtime: esp32gorge.core.ExecutionModel) -> str {
+    let out: str = r##"use esp_hal::gpio::{Input, Output};
+
+/// A digital output pin declared with `<led>` in `.espf.txt`.
+pub struct Led {
+    inner: Output<'static>,
+}
+
+impl Led {
+    #[allow(dead_code)]
+    pub(crate) fn new(inner: Output<'static>) -> Self {
+        Self { inner }
+    }
+
+    pub fn toggle(&mut self) {
+        self.inner.toggle();
+    }
+
+    pub fn set_high(&mut self) {
+        self.inner.set_high();
+    }
+
+    pub fn set_low(&mut self) {
+        self.inner.set_low();
+    }
+
+    pub fn is_high(&self) -> bool {
+        self.inner.is_set_high()
+    }
+}
+
+/// A button input pin declared with `<button>` in `.espf.txt`.
+///
+/// Buttons are active-low: the generated platform configures an internal
+/// pull-up, so a button wired to ground reads low when pressed.
+pub struct Button {
+    inner: Input<'static>,
+}
+
+impl Button {
+    #[allow(dead_code)]
+    pub(crate) fn new(inner: Input<'static>) -> Self {
+        Self { inner }
+    }
+
+    /// Returns `true` while the button is pressed (input is low).
+    pub fn is_pressed(&self) -> bool {
+        self.inner.is_low()
+    }
+
+    /// Returns `true` while the button is released (input is high).
+    pub fn is_released(&self) -> bool {
+        self.inner.is_high()
+    }
+"##
+    if is_async(runtime) {
+        out.push(r##"
+    /// Waits until the button is pressed (falling edge).
+    pub async fn wait_for_press(&mut self) {
+        self.inner.wait_for_falling_edge().await;
+    }
+
+    /// Waits until the button is released (rising edge).
+    pub async fn wait_for_release(&mut self) {
+        self.inner.wait_for_rising_edge().await;
+    }
+
+    /// Waits for either edge.
+    pub async fn wait_for_change(&mut self) {
+        self.inner.wait_for_any_edge().await;
+    }
+"##)
+    }
+    out.push("}\n")
+    out
+}
+
 pub fn emit_gpio_component(
     comp: esp32gorge.core.GpioComponent,
-    _runtime: esp32gorge.core.ExecutionModel,
+    runtime: esp32gorge.core.ExecutionModel,
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
     out.imports.push("#[allow(unused_imports)]\nuse esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};")
     let local = "__gorge_${comp.id}"
-    if comp.direction == esp32gorge.core.GpioDirection.Output {
-        out.init_stmts.push("let ${local} = Output::new(peripherals.GPIO${comp.pin}, Level::Low, OutputConfig::default());")
+    let rust_type = ""
+    let wrapped = false
+    if comp.role == esp32gorge.core.GpioRole.Led {
+        rust_type = "crate::gpio::Led"
+        wrapped = true
+        out.init_stmts.push("let ${local} = crate::gpio::Led::new(Output::new(peripherals.GPIO${comp.pin}, Level::Low, OutputConfig::default()));")
+    } else if comp.role == esp32gorge.core.GpioRole.Button {
+        rust_type = "crate::gpio::Button"
+        wrapped = true
+        out.init_stmts.push("let ${local} = crate::gpio::Button::new(Input::new(peripherals.GPIO${comp.pin}, InputConfig::default().with_pull(esp_hal::gpio::Pull::Up)));")
     } else {
-        out.init_stmts.push("let ${local} = Input::new(peripherals.GPIO${comp.pin}, InputConfig::default());")
+        rust_type = gpio_rust_type(comp.direction)
+        if comp.direction == esp32gorge.core.GpioDirection.Output {
+            out.init_stmts.push("let ${local} = Output::new(peripherals.GPIO${comp.pin}, Level::Low, OutputConfig::default());")
+        } else {
+            out.init_stmts.push("let ${local} = Input::new(peripherals.GPIO${comp.pin}, InputConfig::default());")
+        }
     }
-    let field = ContextField.new(comp.id, gpio_rust_type(comp.direction))
+    let field = ContextField.new(comp.id, rust_type)
     field.doc = "From `.espf.txt`: `<gpio id=\"${comp.id}\" gpio=\"gpio${comp.pin}\" />`"
     if comp.role == esp32gorge.core.GpioRole.Led {
         field.doc = "From `.espf.txt`: `<led id=\"${comp.id}\" gpio=\"gpio${comp.pin}\" />`"
@@ -38,7 +128,11 @@ pub fn emit_gpio_component(
         }
         field.doc = "From `.espf.txt`: `<gpio id=\"${comp.id}\" gpio=\"gpio${comp.pin}\" direction=\"${direction}\" />`"
     }
-    field.imports.push("#[allow(unused_imports)]\nuse esp_hal::gpio::{Input, Output};\n")
+    if !wrapped {
+        field.imports.push("#[allow(unused_imports)]\nuse esp_hal::gpio::{Input, Output};\n")
+    } else {
+        out.extra_files.push(esp32gorge.core.Artifact.new("src/gpio.rs", emit_gpio_module(runtime)))
+    }
     out.context_field = Option.Some(field)
     out
 }

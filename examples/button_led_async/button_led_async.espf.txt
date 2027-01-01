@@ -1,0 +1,17 @@
+====================
+BUTTON LED ASYNC EXAMPLE
+====================
+
+# esp32gorge
+  <project name="button_led_async"
+           chip="esp32c3"
+           runtime="async" />
+  <console output="uart" />
+
+# peripherals
+
+# devices
+  <led id="status_led" gpio="gpio4" />
+  <button id="button" gpio="gpio5" />
+
+# services

@@ -6,9 +6,9 @@ namespace esp32gorge.backend.esphal
 pub fn emit_context(runtime: esp32gorge.core.ExecutionModel, emissions: Vec<ComponentEmission>) -> str {
     let out: str = ""
     if runtime == esp32gorge.core.ExecutionModel.Async {
-        out.push("use embassy_time::{Duration, Timer};\n\npub struct Delay;\n\nimpl Delay {\n    pub(crate) fn new() -> Self {\n        Self\n    }\n\n    pub async fn sleep_ms(&self, ms: u32) {\n        Timer::after(Duration::from_millis(ms as u64)).await;\n    }\n}\n")
+        out.push("use embassy_executor::Spawner;\nuse embassy_time::{Duration, Timer};\n\n#[derive(Clone, Copy)]\npub struct Delay;\n\nimpl Delay {\n    pub(crate) fn new() -> Self {\n        Self\n    }\n\n    pub async fn sleep_ms(&self, ms: u32) {\n        Timer::after(Duration::from_millis(ms as u64)).await;\n    }\n}\n")
     } else {
-        out.push("use esp_hal::delay::Delay as HalDelay;\n\npub struct Delay {\n    inner: HalDelay,\n}\n\nimpl Delay {\n    pub(crate) fn new() -> Self {\n        Self {\n            inner: HalDelay::new(),\n        }\n    }\n\n    pub fn sleep_ms(&self, ms: u32) {\n        self.inner.delay_millis(ms);\n    }\n}\n")
+        out.push("use esp_hal::delay::Delay as HalDelay;\n\n#[derive(Clone, Copy)]\npub struct Delay {\n    inner: HalDelay,\n}\n\nimpl Delay {\n    pub(crate) fn new() -> Self {\n        Self {\n            inner: HalDelay::new(),\n        }\n    }\n\n    pub fn sleep_ms(&self, ms: u32) {\n        self.inner.delay_millis(ms);\n    }\n}\n")
     }
 
     let has_fields = false
@@ -26,6 +26,9 @@ pub fn emit_context(runtime: esp32gorge.core.ExecutionModel, emissions: Vec<Comp
     }
 
     out.push("\n/// Runtime and hardware handles declared by this project's `.espf.txt`.\npub struct Context {\n    /// Built-in millisecond delay helper.\n    pub delay: Delay,\n")
+    if is_async(runtime) {
+        out.push("    /// Built-in Embassy executor task spawner.\n    pub spawner: Spawner,\n")
+    }
     for em in emissions {
         if em.context_field is .Some(field) {
             if field.doc.len() > 0 {
@@ -35,16 +38,22 @@ pub fn emit_context(runtime: esp32gorge.core.ExecutionModel, emissions: Vec<Comp
         }
     }
     out.push("}\n\nimpl Context {\n")
-    if !has_fields {
+    if !has_fields && !is_async(runtime) {
         out.push("    pub(crate) fn new() -> Self {\n        Self {\n            delay: Delay::new(),\n        }\n    }\n")
     } else {
         out.push("    pub(crate) fn new(\n")
+        if is_async(runtime) {
+            out.push("        spawner: Spawner,\n")
+        }
         for em in emissions {
             if em.context_field is .Some(field) {
                 out.push("        ${field.name}: ${field.rust_type},\n")
             }
         }
         out.push("    ) -> Self {\n        Self {\n            delay: Delay::new(),\n")
+        if is_async(runtime) {
+            out.push("            spawner,\n")
+        }
         for em in emissions {
             if em.context_field is .Some(field) {
                 out.push("            ${field.name},\n")

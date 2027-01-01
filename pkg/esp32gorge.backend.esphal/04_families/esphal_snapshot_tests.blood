@@ -94,7 +94,7 @@ pub(crate) fn run() -> ! {
     let peripherals = esp_hal::init(config);
 
     esp_log::init_usb!(peripherals);
-    let __gorge_status_led = Output::new(peripherals.GPIO4, Level::Low, OutputConfig::default());
+    let __gorge_status_led = crate::gpio::Led::new(Output::new(peripherals.GPIO4, Level::Low, OutputConfig::default()));
 
     let __gorge_ctx = Context::new(__gorge_status_led);
     app::run(__gorge_ctx)
@@ -118,8 +118,7 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0);
 
-    let _ = spawner;
-    let __gorge_ctx = Context::new();
+    let __gorge_ctx = Context::new(spawner);
     app::run(__gorge_ctx).await
 }
 "##
@@ -140,16 +139,16 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0);
-    let __gorge_status_led = Output::new(peripherals.GPIO4, Level::Low, OutputConfig::default());
+    let __gorge_status_led = crate::gpio::Led::new(Output::new(peripherals.GPIO4, Level::Low, OutputConfig::default()));
 
-    let _ = spawner;
-    let __gorge_ctx = Context::new(__gorge_status_led);
+    let __gorge_ctx = Context::new(spawner, __gorge_status_led);
     app::run(__gorge_ctx).await
 }
 "##
 
 const CONTEXT_BLOCKING_EMPTY: str = r##"use esp_hal::delay::Delay as HalDelay;
 
+#[derive(Clone, Copy)]
 pub struct Delay {
     inner: HalDelay,
 }
@@ -183,6 +182,7 @@ impl Context {
 
 const CONTEXT_BLOCKING_LED: str = r##"use esp_hal::delay::Delay as HalDelay;
 
+#[derive(Clone, Copy)]
 pub struct Delay {
     inner: HalDelay,
 }
@@ -198,20 +198,18 @@ impl Delay {
         self.inner.delay_millis(ms);
     }
 }
-#[allow(unused_imports)]
-use esp_hal::gpio::{Input, Output};
 
 /// Runtime and hardware handles declared by this project's `.espf.txt`.
 pub struct Context {
     /// Built-in millisecond delay helper.
     pub delay: Delay,
     /// From `.espf.txt`: `<led id="status_led" gpio="gpio4" />`
-    pub status_led: Output<'static>,
+    pub status_led: crate::gpio::Led,
 }
 
 impl Context {
     pub(crate) fn new(
-        status_led: Output<'static>,
+        status_led: crate::gpio::Led,
     ) -> Self {
         Self {
             delay: Delay::new(),
@@ -221,8 +219,10 @@ impl Context {
 }
 "##
 
-const CONTEXT_ASYNC_EMPTY: str = r##"use embassy_time::{Duration, Timer};
+const CONTEXT_ASYNC_EMPTY: str = r##"use embassy_executor::Spawner;
+use embassy_time::{Duration, Timer};
 
+#[derive(Clone, Copy)]
 pub struct Delay;
 
 impl Delay {
@@ -239,19 +239,26 @@ impl Delay {
 pub struct Context {
     /// Built-in millisecond delay helper.
     pub delay: Delay,
+    /// Built-in Embassy executor task spawner.
+    pub spawner: Spawner,
 }
 
 impl Context {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(
+        spawner: Spawner,
+    ) -> Self {
         Self {
             delay: Delay::new(),
+            spawner,
         }
     }
 }
 "##
 
-const CONTEXT_ASYNC_LED: str = r##"use embassy_time::{Duration, Timer};
+const CONTEXT_ASYNC_LED: str = r##"use embassy_executor::Spawner;
+use embassy_time::{Duration, Timer};
 
+#[derive(Clone, Copy)]
 pub struct Delay;
 
 impl Delay {
@@ -263,23 +270,25 @@ impl Delay {
         Timer::after(Duration::from_millis(ms as u64)).await;
     }
 }
-#[allow(unused_imports)]
-use esp_hal::gpio::{Input, Output};
 
 /// Runtime and hardware handles declared by this project's `.espf.txt`.
 pub struct Context {
     /// Built-in millisecond delay helper.
     pub delay: Delay,
+    /// Built-in Embassy executor task spawner.
+    pub spawner: Spawner,
     /// From `.espf.txt`: `<led id="status_led" gpio="gpio4" />`
-    pub status_led: Output<'static>,
+    pub status_led: crate::gpio::Led,
 }
 
 impl Context {
     pub(crate) fn new(
-        status_led: Output<'static>,
+        spawner: Spawner,
+        status_led: crate::gpio::Led,
     ) -> Self {
         Self {
             delay: Delay::new(),
+            spawner,
             status_led,
         }
     }
@@ -356,6 +365,7 @@ esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32c3", "log-04"] }
 log = "0.4.27"
 embassy-executor = { version = "0.10.0", features = ["log"] }
 embassy-time = { version = "0.5.0", features = ["log"] }
+embassy-sync = "0.8.0"
 esp-backtrace = { version = "0.21.0", features = ["esp32c3", "log-04", "panic-handler"] }
 esp-log = { version = "0.1.0", features = ["esp32c3", "log-04"] }
 critical-section = "1.2.0"
@@ -448,6 +458,7 @@ esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32c3", "log-04"] }
 log = "0.4.27"
 embassy-executor = { version = "0.10.0", features = ["log"] }
 embassy-time = { version = "0.5.0", features = ["log"] }
+embassy-sync = "0.8.0"
 esp-backtrace = { version = "0.21.0", features = ["esp32c3", "log-04", "panic-handler"] }
 esp-log = { version = "0.1.0", features = ["esp32c3", "log-04"] }
 critical-section = "1.2.0"
@@ -468,6 +479,67 @@ opt-level     = 's'
     assert generated(artifacts, ".cargo/config.toml") == CONFIG_ESP32C3
     assert generated(artifacts, "src/platform.rs") == PLATFORM_BLINKY_ASYNC
     assert generated(artifacts, "src/context.rs") == CONTEXT_ASYNC_LED
+}
+
+const BUTTON_LED_ASYNC_SRC: str = r#"# esp32gorge
+<project name="button_led_async" chip="esp32c3" runtime="async" />
+<console output="uart" />
+# peripherals
+# devices
+<led id="status_led" gpio="gpio4" />
+<button id="button" gpio="gpio5" />
+# services
+"#
+
+const RAW_GPIO_SRC: str = r#"# esp32gorge
+<project name="raw_gpio" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<gpio id="raw_out" gpio="gpio4" direction="output" />
+<gpio id="raw_in" gpio="gpio5" direction="input" />
+# services
+"#
+
+test "async button and led snapshot emits wrappers, spawner, and embassy-sync" {
+    let artifacts = lower(resolve_src(BUTTON_LED_ASYNC_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("let __gorge_status_led = crate::gpio::Led::new(Output::new(peripherals.GPIO4, Level::Low, OutputConfig::default()));")
+    assert platform.contains("let __gorge_button = crate::gpio::Button::new(Input::new(peripherals.GPIO5, InputConfig::default().with_pull(esp_hal::gpio::Pull::Up)));")
+    assert platform.contains("let __gorge_ctx = Context::new(spawner, __gorge_status_led, __gorge_button);")
+    assert !platform.contains("let _ = spawner;")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("pub spawner: Spawner")
+    assert ctx.contains("pub status_led: crate::gpio::Led")
+    assert ctx.contains("pub button: crate::gpio::Button")
+    assert !ctx.contains("use esp_hal::gpio")
+    let gpio = generated(artifacts, "src/gpio.rs")
+    assert gpio.contains("pub struct Led")
+    assert gpio.contains("pub struct Button")
+    assert gpio.contains("self.inner.wait_for_falling_edge().await")
+    assert gpio.contains("pub async fn wait_for_press(&mut self)")
+    assert gpio.contains("pub async fn wait_for_release(&mut self)")
+    assert gpio.contains("pub async fn wait_for_change(&mut self)")
+    let lib = generated(artifacts, "src/lib.rs")
+    assert lib.contains("pub mod gpio;")
+    assert lib.contains("pub use gpio::{Button, Led};")
+    assert generated(artifacts, "Cargo.toml").contains("embassy-sync = \"0.8.0\"")
+}
+
+test "blocking gpio wrappers omit async waiters and raw gpio stays raw" {
+    let button_artifacts = lower(resolve_src(BUTTON_LED_ASYNC_SRC.replace("runtime=\"async\"", "runtime=\"blocking\""))?)?
+    let button_platform = generated(button_artifacts, "src/platform.rs")
+    assert button_platform.contains("InputConfig::default().with_pull(esp_hal::gpio::Pull::Up)")
+    let button_gpio = generated(button_artifacts, "src/gpio.rs")
+    assert button_gpio.contains("pub fn is_pressed(&self) -> bool")
+    assert !button_gpio.contains("wait_for_press")
+    assert !generated(button_artifacts, "Cargo.toml").contains("embassy-sync")
+
+    let raw_artifacts = lower(resolve_src(RAW_GPIO_SRC)?)?
+    let raw_ctx = generated(raw_artifacts, "src/context.rs")
+    assert raw_ctx.contains("pub raw_out: Output<'static>")
+    assert raw_ctx.contains("pub raw_in: Input<'static>")
+    assert generated(raw_artifacts, "src/gpio.rs") == ""
+    assert !generated(raw_artifacts, "src/lib.rs").contains("pub mod gpio;")
 }
 
 test "Option<u8> renders as Some/None without sentinels" {
@@ -573,8 +645,7 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     let __gorge_temp_a = tmp1x2::Tmp1x2::new(embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(__gorge_i2c0_bus), tmp1x2::SlaveAddr::Default);
     let __gorge_temp_b = tmp1x2::Tmp1x2::new(embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(__gorge_i2c0_bus), tmp1x2::SlaveAddr::Alternative(false, true));
 
-    let _ = spawner;
-    let __gorge_ctx = Context::new(__gorge_temp_a, __gorge_temp_b);
+    let __gorge_ctx = Context::new(spawner, __gorge_temp_a, __gorge_temp_b);
     app::run(__gorge_ctx).await
 }
 "##
@@ -679,6 +750,7 @@ pub(crate) fn run() -> ! {
     let _ = __gorge_timer_ledc0.configure(esp_hal::ledc::timer::config::Config { duty: esp_hal::ledc::timer::config::Duty::Duty8Bit, clock_source: esp_hal::ledc::timer::LSClockSource::APBClk, frequency: esp_hal::time::Rate::from_hz(1000) });
     let mut __gorge_led = __gorge_ledc.channel::<esp_hal::ledc::LowSpeed>(esp_hal::ledc::channel::Number::Channel0, peripherals.GPIO4);
     let _ = __gorge_led.configure(esp_hal::ledc::channel::config::Config { timer: &*__gorge_timer_ledc0, duty_pct: 25, drive_mode: esp_hal::gpio::DriveMode::PushPull });
+    let __gorge_led = crate::pwm::Pwm::new(__gorge_led);
 
     let __gorge_ctx = Context::new(__gorge_led);
     app::run(__gorge_ctx)
@@ -686,7 +758,12 @@ pub(crate) fn run() -> ! {
 "##
     let ctx = generated(artifacts, "src/context.rs")
     assert ctx.contains("/// From `.espf.txt`: `<pwm id=\"led\" timer=\"$$ledc0\" gpio=\"gpio4\" channel=\"0\" duty=\"25\" />`")
-    assert ctx.contains("pub led: esp_hal::ledc::channel::Channel<'static, esp_hal::ledc::LowSpeed>")
+    assert ctx.contains("pub led: crate::pwm::Pwm")
+    let pwm = generated(artifacts, "src/pwm.rs")
+    assert pwm.contains("pub struct Pwm")
+    assert pwm.contains("pub fn set_duty(&mut self, duty_pct: u8) -> Result<(), PwmError>")
+    assert generated(artifacts, "src/lib.rs").contains("pub mod pwm;")
+    assert generated(artifacts, "src/lib.rs").contains("pub use pwm::Pwm;")
 }
 
 test "blocking adc snapshot emits read wrapper and context field" {
@@ -741,8 +818,7 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     let __gorge_adc_light = esp_hal::analog::adc::Adc::new(peripherals.ADC1, __gorge_adc_cfg_light).unwrap().into_async();
     let __gorge_light = crate::adc::Adc_light::new(__gorge_adc_light, __gorge_adc_pin_light);
 
-    let _ = spawner;
-    let __gorge_ctx = Context::new(__gorge_light);
+    let __gorge_ctx = Context::new(spawner, __gorge_light);
     app::run(__gorge_ctx).await
 }
 "##

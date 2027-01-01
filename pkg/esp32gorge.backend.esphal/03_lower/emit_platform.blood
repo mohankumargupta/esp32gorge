@@ -85,13 +85,12 @@ pub fn emit_platform(
         n = n + 1
     }
 
-    if runtime == esp32gorge.core.ExecutionModel.Async {
-        out.push("\n    let _ = spawner;\n")
-    } else {
-        out.push("\n")
-    }
+    out.push("\n")
     out.push("    let __gorge_ctx = Context::new(")
     let args: Vec<str> = []
+    if runtime == esp32gorge.core.ExecutionModel.Async {
+        args.push("spawner")
+    }
     for em in emissions {
         if em.context_field is .Some(field) {
             args.push("__gorge_${field.name}")

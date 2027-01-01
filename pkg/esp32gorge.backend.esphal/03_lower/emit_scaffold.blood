@@ -33,6 +33,7 @@ pub fn default_cargo_deps(policy: esp32gorge.core.SystemPolicy) -> Vec<CargoDep>
         let time_features: Vec<str> = []
         time_features.push("log")
         deps.push(CargoDep { name: "embassy-time", version: "0.5.0", features: time_features })
+        deps.push(CargoDep { name: "embassy-sync", version: "0.8.0", features: [] })
     }
 
     let bt_features: Vec<str> = []
@@ -196,10 +197,25 @@ pub fn emit_clippy_toml() -> str {
 pub fn emit_lib_rs(runtime: esp32gorge.core.ExecutionModel, lib_modules: Vec<str>) -> str {
     let out: str = ""
     out.push("#![no_std]\n\nmod context;\nmod platform;\npub mod app;\n")
+    let has_gpio = false
+    let has_pwm = false
     for module in lib_modules {
         out.push("pub mod ${module};\n")
+        if module == "gpio" {
+            has_gpio = true
+        }
+        if module == "pwm" {
+            has_pwm = true
+        }
     }
-    out.push("\npub use context::{Context, Delay};\n\n// Called by the generated binary entrypoint. The application talks to\n// Context/Delay instead of constructing runtime pieces itself.\n#[doc(hidden)]\n")
+    out.push("\npub use context::{Context, Delay};\n")
+    if has_gpio {
+        out.push("pub use gpio::{Button, Led};\n")
+    }
+    if has_pwm {
+        out.push("pub use pwm::Pwm;\n")
+    }
+    out.push("\n// Called by the generated binary entrypoint. The application talks to\n// Context/Delay instead of constructing runtime pieces itself.\n#[doc(hidden)]\n")
     if runtime == esp32gorge.core.ExecutionModel.Async {
         out.push("pub async fn __esp32gorge_entry(spawner: embassy_executor::Spawner) -> ! {\n    platform::run(spawner).await\n}\n")
     } else {

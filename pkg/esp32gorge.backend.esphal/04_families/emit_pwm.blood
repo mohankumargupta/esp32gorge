@@ -20,9 +20,55 @@ pub fn emit_pwm_timer(timer: esp32gorge.core.PwmTimerComponent) -> ComponentEmis
     out
 }
 
+fn emit_pwm_module() -> str {
+    r##"use esp_hal::ledc::channel::{Channel, ChannelIFace};
+use esp_hal::ledc::LowSpeed;
+
+/// Errors returned while updating a PWM channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PwmError {
+    /// Duty cycle percentage was greater than 100.
+    Duty,
+    /// The PWM timer is not configured.
+    Timer,
+    /// The PWM channel is not configured.
+    Channel,
+    /// Fade parameters were invalid.
+    Fade,
+}
+
+impl From<esp_hal::ledc::channel::Error> for PwmError {
+    fn from(error: esp_hal::ledc::channel::Error) -> Self {
+        match error {
+            esp_hal::ledc::channel::Error::Duty => PwmError::Duty,
+            esp_hal::ledc::channel::Error::Timer => PwmError::Timer,
+            esp_hal::ledc::channel::Error::Channel => PwmError::Channel,
+            esp_hal::ledc::channel::Error::Fade(_) => PwmError::Fade,
+        }
+    }
+}
+
+/// A PWM channel declared with `<pwm>` in `.espf.txt`.
+pub struct Pwm {
+    inner: Channel<'static, LowSpeed>,
+}
+
+impl Pwm {
+    pub(crate) fn new(inner: Channel<'static, LowSpeed>) -> Self {
+        Self { inner }
+    }
+
+    /// Sets the channel duty cycle as a percentage from 0 to 100.
+    pub fn set_duty(&mut self, duty_pct: u8) -> Result<(), PwmError> {
+        self.inner.set_duty(duty_pct).map_err(PwmError::from)
+    }
+}
+"##
+}
+
 pub fn emit_pwm_channel(channel: esp32gorge.core.PwmChannelComponent) -> ComponentEmission {
     let out = ComponentEmission.empty()
-    let rust_type = "esp_hal::ledc::channel::Channel<'static, esp_hal::ledc::LowSpeed>"
+    let rust_type = "crate::pwm::Pwm"
     let field = ContextField.new(channel.id, rust_type)
     field.doc = "From `.espf.txt`: `<pwm id=\"${channel.id}\" timer=\"${espf_ref_text(channel.timer_id)}\" gpio=\"gpio${channel.pin}\" channel=\"${channel.channel}\" duty=\"${channel.duty_pct}\" />`"
     out.context_field = Option.Some(field)
@@ -30,5 +76,7 @@ pub fn emit_pwm_channel(channel: esp32gorge.core.PwmChannelComponent) -> Compone
     let local = "__gorge_${channel.id}"
     out.init_stmts.push("let mut ${local} = __gorge_ledc.channel::<esp_hal::ledc::LowSpeed>(esp_hal::ledc::channel::Number::Channel${channel.channel}, peripherals.GPIO${channel.pin});")
     out.init_stmts.push("let _ = ${local}.configure(esp_hal::ledc::channel::config::Config { timer: &*__gorge_timer_${channel.timer_id}, duty_pct: ${channel.duty_pct}, drive_mode: esp_hal::gpio::DriveMode::PushPull });")
+    out.init_stmts.push("let ${local} = crate::pwm::Pwm::new(${local});")
+    out.extra_files.push(esp32gorge.core.Artifact.new("src/pwm.rs", emit_pwm_module()))
     out
 }

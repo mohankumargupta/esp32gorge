@@ -1,5 +1,4 @@
 use crate::Context;
-use esp_hal::ledc::channel::ChannelIFace;
 
 pub fn run(mut ctx: Context) -> ! {
     loop {
