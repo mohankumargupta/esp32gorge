@@ -6,7 +6,6 @@ ADS1115 AND BQ27220 ASYNC EXAMPLE
   <project name="ads1115_bq27220_async"
            chip="esp32c3"
            runtime="async" />
-  <esp-generate profile="async" />
   <console output="uart" />
 
 # peripherals

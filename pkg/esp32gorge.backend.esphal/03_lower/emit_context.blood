@@ -1,0 +1,60 @@
+namespace esp32gorge.backend.esphal
+
+// Emits src/context.rs: the Delay helper and the Context struct with one
+// accessor per exported component.
+
+pub fn emit_context(runtime: esp32gorge.core.ExecutionModel, emissions: Vec<ComponentEmission>) -> str {
+    let out: str = ""
+    if runtime == esp32gorge.core.ExecutionModel.Async {
+        out.push("use embassy_time::{Duration, Timer};\n\npub struct Delay;\n\nimpl Delay {\n    pub(crate) fn new() -> Self {\n        Self\n    }\n\n    pub async fn sleep_ms(&self, ms: u32) {\n        Timer::after(Duration::from_millis(ms as u64)).await;\n    }\n}\n")
+    } else {
+        out.push("use esp_hal::delay::Delay as HalDelay;\n\npub struct Delay {\n    inner: HalDelay,\n}\n\nimpl Delay {\n    pub(crate) fn new() -> Self {\n        Self {\n            inner: HalDelay::new(),\n        }\n    }\n\n    pub fn sleep_ms(&self, ms: u32) {\n        self.inner.delay_millis(ms);\n    }\n}\n")
+    }
+
+    let has_fields = false
+    let imports: Vec<str> = []
+    for em in emissions {
+        if em.context_field is .Some(field) {
+            has_fields = true
+            for imp in field.imports {
+                push_unique(mut imports, imp)
+            }
+        }
+    }
+    for imp in imports {
+        out.push(imp)
+    }
+
+    out.push("\npub struct Context {\n    delay: Delay,\n")
+    for em in emissions {
+        if em.context_field is .Some(field) {
+            out.push("    ${field.name}: ${field.rust_type},\n")
+        }
+    }
+    out.push("}\n\nimpl Context {\n")
+    if !has_fields {
+        out.push("    pub(crate) fn new() -> Self {\n        Self {\n            delay: Delay::new(),\n        }\n    }\n")
+    } else {
+        out.push("    pub(crate) fn new(\n")
+        for em in emissions {
+            if em.context_field is .Some(field) {
+                out.push("        ${field.name}: ${field.rust_type},\n")
+            }
+        }
+        out.push("    ) -> Self {\n        Self {\n            delay: Delay::new(),\n")
+        for em in emissions {
+            if em.context_field is .Some(field) {
+                out.push("            ${field.name},\n")
+            }
+        }
+        out.push("        }\n    }\n")
+    }
+    out.push("\n    pub fn delay(&self) -> &Delay {\n        &self.delay\n    }\n")
+    for em in emissions {
+        if em.context_field is .Some(field) {
+            out.push("\n    pub fn ${field.name}(&mut self) -> &mut ${field.rust_type} {\n        &mut self.${field.name}\n    }\n")
+        }
+    }
+    out.push("}\n")
+    out
+}

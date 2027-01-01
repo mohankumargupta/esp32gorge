@@ -6,7 +6,6 @@ TMP123 SPI ASYNC EXAMPLE
   <project name="tmp123_spi_async"
            chip="esp32c3"
            runtime="async" />
-  <esp-generate profile="async" />
   <console output="uart" />
 
 # peripherals

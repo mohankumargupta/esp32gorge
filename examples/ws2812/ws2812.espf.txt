@@ -6,7 +6,6 @@ WS2812 RMT EXAMPLE
   <project name="ws2812"
            chip="esp32c3"
            runtime="blocking" />
-  <esp-generate profile="minimal" />
   <console output="uart" />
 
 # peripherals

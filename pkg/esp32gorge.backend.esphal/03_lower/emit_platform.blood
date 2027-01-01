@@ -1,0 +1,115 @@
+namespace esp32gorge.backend.esphal
+
+// Single platform emitter parameterized by ExecutionModel. The same code path
+// emits blocking and async entrypoints; only the header, RTOS start, spawner
+// bind, and `.await` differ.
+
+pub fn emit_platform(
+    ir: esp32gorge.core.SystemIR,
+    emissions: Vec<ComponentEmission>,
+    dag: InitDag,
+    order: Vec<u32>,
+) -> str {
+    let runtime = ir.policy.runtime
+    let out: str = ""
+    if runtime == esp32gorge.core.ExecutionModel.Async {
+        out.push("use embassy_executor::Spawner;\n")
+        out.push("use esp_hal::clock::CpuClock;\n")
+        out.push("use esp_hal::timer::timg::TimerGroup;\n\n")
+    } else {
+        out.push("use esp_hal::clock::CpuClock;\n\n")
+    }
+    out.push("use crate::{app, Context};\n")
+
+    let imports: Vec<str> = []
+    push_unique(mut imports, "#[allow(unused_imports)]\nuse esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};")
+    for em in emissions {
+        for imp in em.imports {
+            push_unique(mut imports, imp)
+        }
+    }
+    for imp in imports {
+        out.push(imp)
+        out.push("\n")
+    }
+    let statics: Vec<str> = []
+    for em in emissions {
+        for decl in em.static_decls {
+            push_unique(mut statics, decl)
+        }
+    }
+    for decl in statics {
+        out.push(decl)
+        out.push("\n")
+    }
+
+    if runtime == esp32gorge.core.ExecutionModel.Async {
+        out.push("\npub(crate) async fn run(spawner: Spawner) -> ! {\n")
+    } else {
+        out.push("\npub(crate) fn run() -> ! {\n")
+    }
+    out.push("    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());\n")
+    out.push("    let peripherals = esp_hal::init(config);\n\n")
+    let pre_console: Vec<str> = []
+    for em in emissions {
+        for stmt in em.pre_console_stmts {
+            push_unique(mut pre_console, stmt)
+        }
+    }
+    for stmt in pre_console {
+        out.push("    ")
+        out.push(stmt)
+        out.push("\n")
+    }
+    if ir.policy.console == esp32gorge.core.ConsoleOutput.Uart {
+        out.push("    esp_log::init_uart!(peripherals);\n")
+    } else {
+        out.push("    esp_log::init_usb!(peripherals);\n")
+    }
+
+    let n: u64 = 0
+    while n < order.len() {
+        let node = dag.nodes[order[n].to_u64()].clone()
+        if node.stage == InitStage.RtosStart {
+            out.push("\n    let timg0 = TimerGroup::new(peripherals.TIMG0);\n")
+            out.push("    esp_rtos::start(timg0.timer0);\n")
+        } else if node.stage == InitStage.BusOrTimer || node.stage == InitStage.SharedBusCell || node.stage == InitStage.DeviceOrChannel {
+            if find_emission_by_id(emissions, node.label) is .Some(em) {
+                for stmt in em.init_stmts {
+                    out.push("    ")
+                    out.push(stmt)
+                    out.push("\n")
+                }
+            }
+        }
+        n = n + 1
+    }
+
+    if runtime == esp32gorge.core.ExecutionModel.Async {
+        out.push("\n    let _ = spawner;\n")
+    } else {
+        out.push("\n")
+    }
+    out.push("    let __gorge_ctx = Context::new(")
+    let args: Vec<str> = []
+    for em in emissions {
+        if em.context_field is .Some(field) {
+            args.push("__gorge_${field.name}")
+        }
+    }
+    let a: u64 = 0
+    while a < args.len() {
+        if a > 0 {
+            out.push(", ")
+        }
+        out.push(args[a])
+        a = a + 1
+    }
+    out.push(");\n")
+    out.push("    app::run(__gorge_ctx)")
+    if runtime == esp32gorge.core.ExecutionModel.Async {
+        out.push(".await")
+    }
+    out.push("\n}\n")
+    out
+}

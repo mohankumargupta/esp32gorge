@@ -6,7 +6,6 @@ BLINKY ASYNC EXAMPLE
   <project name="blinky_async"
            chip="esp32c3"
            runtime="async" />
-  <esp-generate profile="async" />
   <console output="uart" />
 
 # peripherals

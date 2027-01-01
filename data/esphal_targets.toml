@@ -1,12 +1,8 @@
-# esp-hal backend targets and pinned toolchain versions.
-# Derived from esp-hal 1.3.0 / esp-generate 2.1.0.
-
-[hal]
-version = "1.3.0"
+# esp-hal backend targets and pinned Rust toolchain version.
+# Derived from esp-hal 1.3.0.
 
 [build]
 rust_version = "1.100"
-edition = "2024"
 
 [targets.esp32c3]
 triple = "riscv32imc-unknown-none-elf"

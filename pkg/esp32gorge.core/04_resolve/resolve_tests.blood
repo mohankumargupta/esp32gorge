@@ -1,0 +1,672 @@
+namespace esp32gorge.core
+
+fn resolve_source(src: str, subs: SubstitutionMap) -> (SystemIR, Vec<Diagnostic>) fails { ParseError } {
+    let project = parse(src)?
+    let store = ledger_store_new()
+    let outcome = provide { LedgerCollect(store) } {
+        let resolved = resolve(project, subs)
+        let diags = LedgerRead.diagnostics()
+        (resolved, diags)
+    }
+    ledger_store_release(move store)
+    outcome
+}
+
+fn diag_has(diags: Vec<Diagnostic>, kind: ResolveErrorKind) -> bool {
+    for d in diags {
+        if d.kind == Option.Some(kind) {
+            return true
+        }
+    }
+    false
+}
+
+test "resolves conservative policy defaults" {
+    let src = r#"# esp32gorge
+<project name="minimal" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.policy.name == "minimal"
+    assert ir.policy.chip == "esp32c3"
+    assert ir.policy.runtime == ExecutionModel.Blocking
+    assert ir.policy.console == ConsoleOutput.None
+    assert ir.policy.logger == LoggerFormat.None
+    assert ir.policy.panic == PanicHandler.Backtrace
+    assert ir.policy.alloc == false
+    assert ir.policy.hal_unstable == false
+    assert ir.components.len() == 0
+    assert ir.exports.len() == 0
+}
+
+test "resolves explicit policy tags" {
+    let src = r#"# esp32gorge
+<project name="demo" chip="esp32c3" runtime="embassy" />
+<console output="uart" />
+<logger format="defmt" />
+<panic handler="halt" />
+<memory alloc="true" />
+<hal unstable="true" />
+# peripherals
+# devices
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.policy.runtime == ExecutionModel.Async
+    assert ir.policy.console == ConsoleOutput.Uart
+    assert ir.policy.logger == LoggerFormat.Defmt
+    assert ir.policy.panic == PanicHandler.Halt
+    assert ir.policy.alloc == true
+    assert ir.policy.hal_unstable == true
+}
+
+test "rejects retired esp-generate and options policy tags" {
+    let src = r#"# esp32gorge
+<project name="hello" chip="esp32c3" runtime="embassy" />
+<esp-generate profile="embassy" />
+<options option="alloc" />
+# peripherals
+# devices
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diags.len() == 2
+    assert diag_has(diags, ResolveErrorKind.UnknownTag)
+}
+
+test "rejects unknown runtime" {
+    let src = r#"# esp32gorge
+<project name="bad" chip="esp32c3" runtime="warp" />
+# peripherals
+# devices
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.UnknownRuntime)
+}
+
+test "rejects unknown chip and unknown policy values" {
+    let src = r#"# esp32gorge
+<project name="bad" chip="esp32s3" runtime="blocking" />
+<console output="serial" />
+<logger format="verbose" />
+<panic handler="reset" />
+<memory alloc="yes" />
+<hal unstable="maybe" />
+# peripherals
+# devices
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.UnknownChip)
+    assert diag_has(diags, ResolveErrorKind.UnknownConsole)
+    assert diag_has(diags, ResolveErrorKind.UnknownLogger)
+    assert diag_has(diags, ResolveErrorKind.UnknownPanic)
+    assert diag_has(diags, ResolveErrorKind.InvalidValue)
+}
+
+test "resolves env:NAME attributes in one pass" {
+    let subs = SubstitutionMap.new()
+    subs.insert("LED_PIN", "gpio4")
+    let src = r#"# esp32gorge
+<project name="envtest" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<led id="status" gpio="env:LED_PIN" />
+# services
+"#
+    let outcome = resolve_source(src, subs)?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 1
+    let comp = ir.components[0].clone()
+    match comp {
+        Component.Gpio(gpio) => {
+            assert gpio.pin == 4u8
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+test "rejects missing env and never double expands" {
+    let subs = SubstitutionMap.new()
+    subs.insert("A", "env:B")
+    subs.insert("B", "gpio4")
+    subs.insert("LED_PIN", "gpio4")
+    let src = r#"# esp32gorge
+<project name="envtest" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<led id="double" gpio="env:A" />
+<led id="missing" gpio="env:NOPE" />
+<button id="empty" gpio="env:" />
+<button id="spaced" gpio="env: LED_PIN" />
+# services
+"#
+    let outcome = resolve_source(src, subs)?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert ir.components.len() == 0
+    assert diag_has(diags, ResolveErrorKind.MissingEnvVar)
+    assert diag_has(diags, ResolveErrorKind.InvalidValue)
+}
+
+test "resolves led, button, and raw gpio with unified exports" {
+    let src = r#"# esp32gorge
+<project name="gpio" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<led id="status" gpio="gpio4" />
+<button id="btn" gpio="gpio5" />
+<gpio id="raw" gpio="gpio6" direction="output" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 3
+    assert ir.exports.len() == 3
+    assert ir.exports[0].id == "status"
+    assert ir.exports[0].kind == ExportKind.Gpio
+    assert ir.exports[0].node == NodeId { id: 0u32 }
+    assert ir.exports[1].id == "btn"
+    assert ir.exports[2].id == "raw"
+
+    let comp0 = ir.components[0].clone()
+    match comp0 {
+        Component.Gpio(gpio) => {
+            assert gpio.role == GpioRole.Led
+            assert gpio.direction == GpioDirection.Output
+            assert gpio.pin == 4u8
+        }
+        _ => {
+            assert false
+        }
+    }
+    let comp1 = ir.components[1].clone()
+    match comp1 {
+        Component.Gpio(gpio) => {
+            assert gpio.role == GpioRole.Button
+            assert gpio.direction == GpioDirection.Input
+            assert gpio.pin == 5u8
+        }
+        _ => {
+            assert false
+        }
+    }
+    let comp2 = ir.components[2].clone()
+    match comp2 {
+        Component.Gpio(gpio) => {
+            assert gpio.role == GpioRole.Raw
+            assert gpio.direction == GpioDirection.Output
+            assert gpio.pin == 6u8
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+test "reports identifier, pin conflict, and missing direction errors" {
+    let src = r#"# esp32gorge
+<project name="badgpio" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<led id="__gorge_led" gpio="gpio4" />
+<led id="match" gpio="gpio5" />
+<led id="4bad" gpio="gpio6" />
+<led id="ok" gpio="gpio7" />
+<led id="ok2" gpio="gpio7" />
+<led id="dup" gpio="gpio8" />
+<led id="dup" gpio="gpio9" />
+<gpio id="raw" gpio="gpio10" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.InvalidIdentifier)
+    assert diag_has(diags, ResolveErrorKind.PinConflict)
+    assert diag_has(diags, ResolveErrorKind.DuplicateId)
+    assert diag_has(diags, ResolveErrorKind.MissingAttribute)
+    assert ir.components.len() == 2
+    assert ir.exports.len() == 2
+}
+
+test "resolves i2c bus and manifest device with edge" {
+    let src = r#"# esp32gorge
+<project name="sht" chip="esp32c3" runtime="blocking" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+<sht31 id="env" bus="$i2c0" address="0x44" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 2
+    assert ir.edges.len() == 1
+    assert ir.edges[0].from == NodeId { id: 1u32 }
+    assert ir.edges[0].to == NodeId { id: 0u32 }
+    assert ir.exports.len() == 2
+    assert ir.exports[0].kind == ExportKind.I2cBus
+    assert ir.exports[1].kind == ExportKind.BusDevice
+
+    let bus_comp = ir.components[0].clone()
+    match bus_comp {
+        Component.I2cBus(bus) => {
+            assert bus.id == "i2c0"
+            assert bus.bus == BusRef { kind: BlockKind.I2c, index: 0u8 }
+            assert bus.sda == Option.Some(6u8)
+            assert bus.scl == Option.Some(7u8)
+            assert bus.frequency_hz == Option.Some(400000u32)
+        }
+        _ => {
+            assert false
+        }
+    }
+    let dev_comp = ir.components[1].clone()
+    match dev_comp {
+        Component.BusDevice(device) => {
+            assert device.id == "env"
+            assert device.kind == DriverKind.Sht31
+            assert device.bus_id == "i2c0"
+            assert device.address == Option.Some(68u8)
+            assert device.cs == Option.None
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+test "resolves shared spi bus with chip-select pins and optional miso" {
+    let src = r#"# esp32gorge
+<project name="spi" chip="esp32c3" runtime="blocking" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+# devices
+<tmp123 id="temp_a" bus="$spi2" cs="gpio7" />
+<tmp123 id="temp_b" bus="$spi2" cs="gpio3" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 3
+    assert ir.edges.len() == 2
+    assert ir.edges[0].to == NodeId { id: 0u32 }
+    assert ir.edges[1].to == NodeId { id: 0u32 }
+    let bus_comp = ir.components[0].clone()
+    match bus_comp {
+        Component.SpiBus(bus) => {
+            assert bus.bus == BusRef { kind: BlockKind.Spi, index: 2u8 }
+            assert bus.sck == Option.Some(6u8)
+            assert bus.mosi == Option.Some(10u8)
+            assert bus.miso == Option.None
+            assert bus.spi_mode == Option.Some(0u8)
+            assert bus.frequency_hz == Option.Some(1000000u32)
+        }
+        _ => {
+            assert false
+        }
+    }
+    let dev_a = ir.components[1].clone()
+    match dev_a {
+        Component.BusDevice(device) => {
+            assert device.kind == DriverKind.Tmp123
+            assert device.cs == Option.Some(7u8)
+        }
+        _ => {
+            assert false
+        }
+    }
+    let dev_b = ir.components[2].clone()
+    match dev_b {
+        Component.BusDevice(device) => {
+            assert device.cs == Option.Some(3u8)
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+test "resolves uart bus and rejects a second device" {
+    let src = r#"# esp32gorge
+<project name="uart" chip="esp32c3" runtime="blocking" />
+# peripherals
+<uart id="uart1" tx="gpio4" rx="gpio5" baud_rate="9600" />
+# devices
+<mhz19b id="co2" bus="$uart1" />
+<mhz19b id="co2b" bus="$uart1" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.UartBusFull)
+    assert ir.components.len() == 2
+    assert ir.edges.len() == 1
+    let bus_comp = ir.components[0].clone()
+    match bus_comp {
+        Component.UartBus(bus) => {
+            assert bus.bus == BusRef { kind: BlockKind.Uart, index: 1u8 }
+            assert bus.tx == Option.Some(4u8)
+            assert bus.rx == Option.Some(5u8)
+            assert bus.baud_rate == Option.Some(9600u32)
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+test "reports peripheral exhaustion and cross-device pin conflicts" {
+    let src = r#"# esp32gorge
+<project name="conflict" chip="esp32c3" runtime="blocking" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+<i2c id="i2c1" sda="gpio8" scl="gpio9" frequency="400kHz" />
+# devices
+<led id="l" gpio="gpio6" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.PeripheralExhausted)
+    assert diag_has(diags, ResolveErrorKind.PinConflict)
+}
+
+test "rejects invalid bus ids and pin names" {
+    let src = r#"# esp32gorge
+<project name="badbus" chip="esp32c3" runtime="blocking" />
+# peripherals
+<i2c id="sensor" sda="gpio6" scl="gpio7" frequency="400kHz" />
+<spi id="spi2" sclk="6" mosi="gpio10" mode="0" frequency="1MHz" />
+<uart id="uart1" tx="gpio4" rx="gpio5" baud_rate="fast" />
+# devices
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.InvalidValue)
+    assert diags.len() >= 3
+}
+
+test "rejects wrong bus kind, bad address, bad runtime, and unknown device" {
+    let src = r#"# esp32gorge
+<project name="devbad" chip="esp32c3" runtime="blocking" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+<spi id="spi2" sclk="gpio8" mosi="gpio9" mode="0" frequency="1MHz" />
+<uart id="uart1" tx="gpio4" rx="gpio5" baud_rate="9600" />
+# devices
+<bq27220 id="gauge" bus="$i2c0" address="0x55" />
+<tmp102 id="temp" bus="$uart1" address="0x48" />
+<tmp123 id="spi_temp" bus="$spi2" />
+<sht31 id="env" bus="$i2c0" address="0x50" />
+<tmp102 id="badbus" bus="$nope" address="0x48" />
+<foo id="x" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.UnsupportedDriverMode)
+    assert diag_has(diags, ResolveErrorKind.BusKindMismatch)
+    assert diag_has(diags, ResolveErrorKind.MissingAttribute)
+    assert diag_has(diags, ResolveErrorKind.InvalidAddress)
+    assert diag_has(diags, ResolveErrorKind.UnknownBus)
+    assert diag_has(diags, ResolveErrorKind.UnknownTag)
+    assert ir.components.len() == 3
+    assert ir.edges.len() == 0
+}
+
+test "resolves async shared i2c bus devices" {
+    let src = r#"# esp32gorge
+<project name="sensor" chip="esp32c3" runtime="async" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+<ads1115 id="adc" bus="$i2c0" address="0x48" />
+<bq27220 id="gauge" bus="$i2c0" address="0x55" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 3
+    assert ir.edges.len() == 2
+    assert ir.exports.len() == 3
+    assert ir.edges[0].to == NodeId { id: 0u32 }
+    assert ir.edges[1].to == NodeId { id: 0u32 }
+}
+
+test "rejects unknown tags in peripherals and services" {
+    let src = r#"# esp32gorge
+<project name="tags" chip="esp32c3" runtime="blocking" />
+# peripherals
+<gpio id="p" gpio="gpio4" />
+<spi_slave id="s" />
+# devices
+# services
+<wifi_station id="net" />
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.UnknownTag)
+    assert diags.len() == 3
+}
+
+test "resolves ledc timer and pwm channel with edge and pin claim" {
+    let src = r#"# esp32gorge
+<project name="pwm" chip="esp32c3" runtime="blocking" />
+# peripherals
+<ledc id="ledc0" frequency="1kHz" duty_bits="8" />
+# devices
+<pwm id="led" timer="$ledc0" gpio="gpio4" channel="0" duty="25" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 2
+    assert ir.edges.len() == 1
+    assert ir.edges[0].from == NodeId { id: 1u32 }
+    assert ir.edges[0].to == NodeId { id: 0u32 }
+    assert ir.exports.len() == 2
+    assert ir.exports[0].kind == ExportKind.PwmTimer
+    assert ir.exports[1].kind == ExportKind.PwmChannel
+    let timer_comp = ir.components[0].clone()
+    match timer_comp {
+        Component.PwmTimer(timer) => {
+            assert timer.id == "ledc0"
+            assert timer.timer == 0u8
+            assert timer.frequency_hz == 1000u32
+            assert timer.duty_bits == 8u8
+        }
+        _ => { assert false }
+    }
+    let channel_comp = ir.components[1].clone()
+    match channel_comp {
+        Component.PwmChannel(channel) => {
+            assert channel.id == "led"
+            assert channel.timer_id == "ledc0"
+            assert channel.channel == 0u8
+            assert channel.pin == 4u8
+            assert channel.duty_pct == 25u8
+        }
+        _ => { assert false }
+    }
+}
+
+test "reports pwm timer, channel, and duty errors" {
+    let src = r#"# esp32gorge
+<project name="badpwm" chip="esp32c3" runtime="blocking" />
+# peripherals
+<ledc id="ledc0" frequency="1kHz" />
+# devices
+<pwm id="a" timer="$missing" gpio="gpio4" channel="0" />
+<pwm id="b" timer="$ledc0" gpio="gpio5" channel="9" />
+<pwm id="c" timer="$ledc0" gpio="gpio6" channel="1" duty="150" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.UnknownTimer)
+    assert diag_has(diags, ResolveErrorKind.ChannelExhausted)
+    assert diag_has(diags, ResolveErrorKind.InvalidValue)
+}
+
+test "resolves adc channel and rejects a non-adc pin" {
+    let src = r#"# esp32gorge
+<project name="adc" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<adc id="light" gpio="gpio4" />
+<adc id="bad" gpio="gpio5" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.PinCapabilityMismatch)
+    assert ir.components.len() == 1
+    let comp = ir.components[0].clone()
+    match comp {
+        Component.AdcChannel(channel) => {
+            assert channel.id == "light"
+            assert channel.pin == 4u8
+            assert channel.unit == AdcUnit.Adc1
+            assert channel.channel == 4u8
+        }
+        _ => { assert false }
+    }
+}
+
+test "wifi requires async and alloc instead of escalating policy" {
+    let src = r#"# esp32gorge
+<project name="badwifi" chip="esp32c3" runtime="blocking" />
+# peripherals
+<wifi id="radio" net.ssid="home" net.pass="secret" />
+# devices
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.WifiRequiresAsync)
+    assert diag_has(diags, ResolveErrorKind.WifiRequiresAlloc)
+    assert ir.components.len() == 0
+}
+
+test "resolves wifi with env substitutions when async and alloc are explicit" {
+    let subs = SubstitutionMap.new()
+    subs.insert("WIFI_SSID", "lab-network")
+    subs.insert("WIFI_PASS", "s3cret")
+    let src = r#"# esp32gorge
+<project name="wifi" chip="esp32c3" runtime="async" />
+<memory alloc="true" />
+# peripherals
+<wifi id="radio" net.ssid="env:WIFI_SSID" net.pass="env:WIFI_PASS" />
+# devices
+# services
+"#
+    let outcome = resolve_source(src, subs)?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 1
+    assert ir.exports.len() == 1
+    assert ir.exports[0].kind == ExportKind.Wifi
+    let comp = ir.components[0].clone()
+    match comp {
+        Component.Wifi(wifi) => {
+            assert wifi.id == "radio"
+            assert wifi.ssid == "lab-network"
+            assert wifi.password == "s3cret"
+        }
+        _ => { assert false }
+    }
+}
+
+test "resolves ws2812 strip with channel and pin claim" {
+    let src = r#"# esp32gorge
+<project name="ws2812" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<ws2812 id="strip" gpio="gpio8" length="8" />
+<ws2812 id="strip2" gpio="gpio4" length="16" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 1
+    assert ir.components.len() == 2
+    assert ir.exports.len() == 2
+    assert ir.exports[0].kind == ExportKind.Ws2812
+    let comp0 = ir.components[0].clone()
+    match comp0 {
+        Component.Ws2812(strip) => {
+            assert strip.id == "strip"
+            assert strip.pin == 8u8
+            assert strip.length == 8u16
+            assert strip.channel == 0u8
+        }
+        _ => { assert false }
+    }
+    let comp1 = ir.components[1].clone()
+    match comp1 {
+        Component.Ws2812(strip) => {
+            assert strip.id == "strip2"
+            assert strip.pin == 4u8
+            assert strip.length == 16u16
+            assert strip.channel == 1u8
+        }
+        _ => { assert false }
+    }
+}
+
+test "reports ws2812 length, pin, and rmt channel errors" {
+    let src = r#"# esp32gorge
+<project name="bad_strip" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<ws2812 id="zero" gpio="gpio8" length="0" />
+<ws2812 id="big" gpio="gpio4" length="257" />
+<ws2812 id="flash" gpio="gpio11" length="8" />
+<ws2812 id="a" gpio="gpio6" length="8" />
+<ws2812 id="b" gpio="gpio7" length="8" />
+<ws2812 id="c" gpio="gpio10" length="8" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.InvalidValue)
+    assert diag_has(diags, ResolveErrorKind.PinFlashReserved)
+    assert diag_has(diags, ResolveErrorKind.ChannelExhausted)
+    assert ir.components.len() == 2
+}

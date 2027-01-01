@@ -1,0 +1,60 @@
+namespace esp32gorge.backend.esphal
+
+// ADC channel emitter. Each channel gets a small wrapper in src/adc.rs so the
+// Context exposes a simple read() method for both blocking and async runtimes.
+
+fn adc_unit_number(unit: esp32gorge.core.AdcUnit) -> str {
+    if unit == esp32gorge.core.AdcUnit.Adc1 {
+        return "1"
+    }
+    "2"
+}
+
+fn adc_runtime_mode(runtime: esp32gorge.core.ExecutionModel) -> str {
+    if is_async(runtime) {
+        return "esp_hal::Async"
+    }
+    "esp_hal::Blocking"
+}
+
+pub fn adc_wrapper_type(id: str) -> str {
+    "crate::adc::Adc_${id}"
+}
+
+pub fn emit_adc_channel(
+    channel: esp32gorge.core.AdcChannelComponent,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> ComponentEmission {
+    let out = ComponentEmission.empty()
+    out.deps.push(CargoDep { name: "nb", version: "1.1.0", features: [] })
+    let rust_type = adc_wrapper_type(channel.id)
+    out.context_field = Option.Some(ContextField.new(channel.id, rust_type.clone()))
+    let unit = adc_unit_number(channel.unit)
+    out.init_stmts.push("let mut __gorge_adc_cfg_${channel.id} = esp_hal::analog::adc::AdcConfig::new();")
+    out.init_stmts.push("let __gorge_adc_pin_${channel.id} = __gorge_adc_cfg_${channel.id}.enable_pin(peripherals.GPIO${channel.pin}, esp_hal::analog::adc::Attenuation::_11dB);")
+    let new_expr = "esp_hal::analog::adc::Adc::new(peripherals.ADC${unit}, __gorge_adc_cfg_${channel.id}).unwrap()"
+    if is_async(runtime) {
+        new_expr = "${new_expr}.into_async()"
+    }
+    out.init_stmts.push("let __gorge_adc_${channel.id} = ${new_expr};")
+    out.init_stmts.push("let __gorge_${channel.id} = ${rust_type}::new(__gorge_adc_${channel.id}, __gorge_adc_pin_${channel.id});")
+    out.extra_files.push(esp32gorge.core.Artifact.new("src/adc.rs", emit_adc_module_chunk(channel, runtime)))
+    out
+}
+
+fn emit_adc_module_chunk(
+    channel: esp32gorge.core.AdcChannelComponent,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> str {
+    let out: str = ""
+    let mode = adc_runtime_mode(runtime)
+    let unit = adc_unit_number(channel.unit)
+    out.push("#[allow(non_camel_case_types)]\npub struct Adc_${channel.id} {\n    adc: esp_hal::analog::adc::Adc<'static, esp_hal::peripherals::ADC${unit}<'static>, ${mode}>,\n    pin: esp_hal::analog::adc::AdcPin<esp_hal::peripherals::GPIO${channel.pin}<'static>, esp_hal::peripherals::ADC${unit}<'static>>,\n}\n\n")
+    out.push("impl Adc_${channel.id} {\n    pub(crate) fn new(\n        adc: esp_hal::analog::adc::Adc<'static, esp_hal::peripherals::ADC${unit}<'static>, ${mode}>,\n        pin: esp_hal::analog::adc::AdcPin<esp_hal::peripherals::GPIO${channel.pin}<'static>, esp_hal::peripherals::ADC${unit}<'static>>,\n    ) -> Self {\n        Self { adc, pin }\n    }\n\n")
+    if is_async(runtime) {
+        out.push("    pub async fn read(&mut self) -> u16 {\n        self.adc.read_oneshot(&mut self.pin).await.unwrap_or(0)\n    }\n}\n\n")
+    } else {
+        out.push("    pub fn read(&mut self) -> u16 {\n        loop {\n            match self.adc.read_oneshot(&mut self.pin) {\n                Ok(value) => return value,\n                Err(nb::Error::WouldBlock) => {}\n                Err(nb::Error::Other(_)) => return 0,\n            }\n        }\n    }\n}\n\n")
+    }
+    out
+}

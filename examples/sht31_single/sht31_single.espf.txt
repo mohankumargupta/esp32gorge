@@ -6,7 +6,6 @@ SHT31 SINGLE EXAMPLE
   <project name="sht31_single"
            chip="esp32c3"
            runtime="blocking" />
-  <esp-generate profile="minimal" />
   <console output="uart" />
 
 # peripherals

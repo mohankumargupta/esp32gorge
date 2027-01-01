@@ -6,7 +6,6 @@ SHT31 AND ADS1115 SHARED EXAMPLE
   <project name="sht31_ads1115_shared"
            chip="esp32c3"
            runtime="blocking" />
-  <esp-generate profile="minimal" />
   <console output="uart" />
 
 # peripherals

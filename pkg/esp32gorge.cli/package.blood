@@ -6,6 +6,5 @@ Package {
     deps: [
         Dep { name: "esp32gorge.core" }
         Dep { name: "esp32gorge.backend.esphal" }
-        Dep { name: "esp32gorge.backend.sim" }
     ]
 }

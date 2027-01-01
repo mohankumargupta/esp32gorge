@@ -1,0 +1,9 @@
+namespace esp32gorge.core
+
+// Execution and capability policy enums shared by generated catalogs and SystemIR.
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ExecutionModel {
+    Blocking,
+    Async,
+}

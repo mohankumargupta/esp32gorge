@@ -10,19 +10,17 @@ application behavior belongs in `src/app.rs` (see [`../VISION.md`](../VISION.md)
 
 ## Examples
 
-### Minimal runnable example (current M1 baseline)
+### Minimal runnable example
 
 ```xml
 ====================
-HELLOWORLD EXAMPLE
+MINIMAL EXAMPLE
 ====================
 
 # esp32gorge
-  <project name="helloworld"
+  <project name="minimal"
            chip="esp32c3"
-           runtime="embassy" />
-  <esp-generate profile="embassy" />
-  <console output="uart" />
+           runtime="blocking" />
 
 # peripherals
 
@@ -31,26 +29,29 @@ HELLOWORLD EXAMPLE
 # services
 ```
 
-### Full hardware example (target M2+ schema)
+### Full hardware example
 
 ```xml
 ====================
-ILI9341 TFT EXAMPLE
+SENSOR STATION EXAMPLE
 ====================
 
 # esp32gorge
-  <project name="ili9341"
+  <project name="sensor_station"
            chip="esp32c3"
            runtime="blocking" />
-  <console output="usb-serial-jtag" />
+  <console output="uart" />
   <logger format="log" />
   <memory alloc="false" />
 
 # peripherals
-  <spi id="spi2" sclk="gpio8" mosi="gpio7" mode="0" frequency="4000kHz" />
+  <i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+  <ledc id="ledc0" frequency="1kHz" duty_bits="8" />
 
 # devices
-  <ili9341 id="tft" bus="$spi2" cs="gpio9" dc="gpio4" reset="gpio5" backlight="gpio6" rotation="90" /> // optional trailing comment
+  <led id="status" gpio="gpio4" /> // optional trailing comment
+  <pwm id="backlight" timer="$ledc0" gpio="gpio5" channel="0" duty="25" />
+  <sht31 id="env" bus="$i2c0" address="0x44" />
 
 # services
 ```
@@ -62,8 +63,8 @@ must be present.
 
 ## 1. Document Syntax (Stage 1 — Implemented)
 
-Stage 1 (`pkg/esp32gorge/core/espf.blood`) parses raw document syntax into
-`RawESP32Project`. Everything in this section is implemented and enforced today.
+Stage 1 (`pkg/esp32gorge.core/01_syntax/espf.blood`) parses raw document syntax
+into `RawESP32Project`. Everything in this section is implemented and enforced.
 
 ### Sections
 
@@ -89,10 +90,10 @@ A section header is a line containing `#`, optional horizontal whitespace
 
 | Section | Purpose |
 |---|---|
-| `# esp32gorge` | Project identity, execution model, console/diagnostic policies, and toolchain escape hatches. |
-| `# peripherals` | On-chip hardware blocks and buses. Currently supports `<i2c>`, `<spi>`, and `<uart>`; `<wifi>`, … are planned. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
-| `# devices` | Drivers bound to buses or pins. Currently supports `<led>`, `<button>`, the raw `<gpio>` escape hatch, manifest-backed I2C drivers such as `<tmp102>`, the raw SPI `<tmp123>`, and the raw UART `<mhz19b>`; `<ili9341>`, `<scd4x>`, … are planned. |
-| `# services` | Higher-level software built atop devices/radios (`<wifi_station>`, `<http_client>`, `<ntp>`, …). *(M2+)* |
+| `# esp32gorge` | Project identity, execution model, console/diagnostic policies, and memory/HAL guarantees. |
+| `# peripherals` | On-chip hardware blocks and radios: `<i2c>`, `<spi>`, `<uart>`, `<ledc>`, and `<wifi>`. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
+| `# devices` | GPIO devices (`<led>`, `<button>`, raw `<gpio>`), PWM (`<pwm>`), ADC (`<adc>`), addressable LEDs (`<ws2812>`), and bus devices from `data/drivers.toml`. |
+| `# services` | Reserved for higher-level software built atop devices/radios; elements are currently rejected with `UnknownTag`. |
 
 ### Elements
 
@@ -127,9 +128,9 @@ immediately follow the key, and the value must be enclosed in double quotes:
 
 ```xml
 <uart id="uart1" tx="gpio20" rx="gpio21" baud_rate="9600" />
-<ntp id="ntp" timezone="Melbourne/Australia"
-     servers+="0.pool.ntp.org"
-     servers+="1.pool.ntp.org" />
+<wifi id="radio"
+      net.ssid="env:WIFI_SSID"
+      net.pass="env:WIFI_PASS" />
 ```
 
 - Every segment of `attr_key` begins with an ASCII letter or `_`, followed by
@@ -182,7 +183,7 @@ or on its own line inside a section (`E0101`) is **not** a comment.
 
 ### Grammar
 
-This EBNF matches Stage 1 (`pkg/esp32gorge/core/espf.blood`):
+This EBNF matches Stage 1 (`pkg/esp32gorge.core/01_syntax/espf.blood`):
 
 ```ebnf
 document        = { trivia | section } ;
@@ -226,17 +227,13 @@ any_char        = ? any UTF-8 character except the excluded ones ? ;
 
 ---
 
-## 2. Schema & Semantics (Stage 2)
+## 2. Schema & Semantics (Stage 2 — Implemented)
 
-Stage 2 (`pkg/esp32gorge/core/resolve.blood`) interprets `RawESP32Project` into
-validated intermediate form (`SystemIR`).
+Stage 2 (`pkg/esp32gorge.core/04_resolve/resolve.blood`) interprets
+`RawESP32Project` into validated intermediate form (`SystemIR`). A central tag
+router dispatches each section element to its hardware-family resolver.
 
-### 2.1 Current Schema (Implemented Today)
-
-`# esp32gorge`, `# peripherals`, and `# devices` resolve elements today. Any
-element inside `# services` is still rejected with `UnsupportedContent`.
-
-#### Attribute Shapes (Implemented)
+### 2.1 Attribute Shapes & Element IDs
 
 Every element's attribute list is validated before tag-specific resolution:
 
@@ -253,56 +250,64 @@ Every element's attribute list is validated before tag-specific resolution:
   (`a="1"` + `a.b="2"`).
 - Keys are case-sensitive.
 
-#### Element IDs and `$id` References (Implemented)
+Element IDs and `$id` references:
 
-- Any element may declare `id="..."`; IDs must be identifiers and unique across
-  all sections.
+- Any element may declare `id="..."`; IDs must be Rust-safe identifiers, must
+  not be Rust keywords or start with `__gorge`, and must be unique across all
+  sections.
 - Attribute values beginning with `$` are references (`$id`). Every reference
-  must name an element ID declared in the document; unknown references fail
-  during resolution.
+  must name an element ID declared in the document.
 - Physical silicon resources are linear singletons: claiming the same GPIO pin
-  more than once fails in Stage 2.
+  or peripheral block more than once fails in Stage 2.
+
+### 2.2 System Policies (`# esp32gorge`)
 
 #### `<project>` *(required, at most one)*
 - `name` *(required)* — crate/package-safe identifier: non-empty ASCII letters,
-  digits, `_`, and `-`.
+  digits, `_`, and `-`; starts with a letter.
 - `chip` *(required)* — must match an entry in [`data/chips.toml`](../data/chips.toml).
 - `runtime` *(required)* — `"blocking"` or `"async"` (`"embassy"` is accepted
   as a compatibility alias for `"async"`).
 
-#### `<esp-generate>` *(required in M1; transitions to optional escape hatch)*
-- `profile` *(required)* — non-empty profile name or alias defined in
-  [`data/esp-generate-options.toml`](../data/esp-generate-options.toml)
-  (canonical profiles: `"blocking"`, `"async"`, `"default"`; aliases:
-  `"minimal"` → `"blocking"`, `"embassy"` → `"async"`).
-- Cross-check: the profile's `execution` model must match the project
-  `runtime` model.
-
 #### `<console>` *(optional, at most one; defaults to `usb-serial-jtag`)*
 - `output` *(required if tag is present)* — `"uart"` or `"usb-serial-jtag"`.
 
-#### GPIO Pin Naming Rules (Hard Rules)
+#### `<logger>` *(optional)*
+- `format` *(required)* — `"log"`, `"defmt"`, or `"none"` (default `"none"`).
+
+#### `<panic>` *(optional)*
+- `handler` *(required)* — `"backtrace"`, `"rtt"`, or `"halt"` (default `"backtrace"`).
+
+#### `<memory>` *(optional)*
+- `alloc` *(required)* — `"true"` or `"false"` (default `"false"`).
+
+#### `<hal>` *(optional)*
+- `unstable` *(required)* — `"true"` or `"false"` (default `"false"`).
+
+### 2.3 GPIO Pin Naming Rules (Hard Rules)
 
 These rules are enforced in Stage 2 for every section, and each has a test in
 `resolve_tests.blood`:
 
 - **No `<gpio>` elements in `# peripherals`.** Pins are not peripherals. A
-  `<gpio>` element in `# peripherals` is rejected with `InvalidValue`. The raw
+  `<gpio>` element in `# peripherals` is rejected with `UnknownTag`. The raw
   `<gpio>` escape hatch lives in `# devices` instead.
 - **Every pin attribute is written `gpioN`, for example `gpio6`.** A bare
   number such as `gpio="6"` is rejected with `InvalidValue`.
 - **There is no `pin` attribute.** `pin` is a property of the board, not of the
-  chip. `pin="N"` is rejected as an `UnknownAttribute`.
+  chip. `pin="N"` is rejected as an unknown attribute.
 - **GPIO names are checked against the chip catalog.** `gpioN` must exist on
   the target chip (see `data/chips.toml`, `esp32c3` and `esp32c6` today), or
   Stage 2 fails with the pin number and chip name. Pins reserved for integrated
-  SPI flash are rejected too.
+  SPI flash or PSRAM are rejected too.
 - Pins are linear singletons: claiming the same `gpioN` twice fails Stage 2
   with both owner IDs in the diagnostic.
 
-#### `<i2c>`, `<spi>`, and `<uart>` *(in `# peripherals`)*
+### 2.4 Buses (`# peripherals`): `<i2c>`, `<spi>`, `<uart>`
 
-Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`, `UART1`). The `id` names the hardware instance: `i2c0` -> `I2C0`, `spi2` -> `SPI2`, `uart1` -> `UART1`.
+Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
+`UART1`). The `id` names the hardware instance: `i2c0` -> `I2C0`, `spi2` ->
+`SPI2`, `uart1` -> `UART1`.
 
 - `<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />` — `id`, `sda`, `scl`, `frequency` are required.
 - `<spi id="spi2" sclk="gpio6" mosi="gpio7" miso="gpio8" mode="0" frequency="4MHz" />` — `id`, `sclk`, `mosi`, `mode` (`0`–`3`), and `frequency` are required; `miso` is optional.
@@ -314,9 +319,52 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`, `
 - A bus with zero devices still owns its peripheral block exclusively.
 - A bus with one device is owned exclusively; a bus with two or more devices is shared. The backend lowers shared I2C buses to `embedded-hal-bus` (`RefCellDevice`) for blocking or `embassy-embedded-hal` (`Mutex` + `I2cDevice`) for async. Shared SPI buses use the same wrappers with `RefCellDevice` or `SpiDevice` and a chip-select pin per device. A UART bus holds only one device; a second device on the same UART fails Stage 2.
 
-#### Manifest-backed drivers *(in `# devices`)*
+### 2.5 PWM (`# peripherals` `<ledc>`, `# devices` `<pwm>`)
 
-Devices from [`data/drivers/manifest.toml`](../data/drivers/manifest.toml) are bound to a bus with `bus="$bus_id"`. I2C devices use `address` (decimal or `0x`-prefixed hex); SPI devices use a chip-select pin with `cs`:
+- `<ledc id="ledc0" frequency="1kHz" duty_bits="8" />` declares an LEDC timer.
+  `id` and `frequency` are required; `duty_bits` is optional (`1`–`14`,
+  default `8`).
+- `<pwm id="led" timer="$ledc0" gpio="gpio4" channel="0" duty="25" />` binds a
+  PWM channel to a timer. `id`, `timer` (`$id` reference), `gpio` (output pin),
+  and `channel` are required; `duty` is optional (`0`–`100`, default `0`).
+- The LEDC block is split into shared timers and exclusive channels; each
+  channel owns its own output pin and channel number. A channel links to its
+  timer with a dependency edge so timers initialize first.
+- The chip catalog bounds the number of LEDC timers and channels.
+
+### 2.6 ADC (`# devices` `<adc>`)
+
+- `<adc id="light" gpio="gpio4" />` — `id` and `gpio` are required.
+- The pin must expose an ADC1 or ADC2 channel on the target chip.
+- Only one ADC channel per ADC unit is supported; a second channel on the same
+  unit fails with `PeripheralConflict`.
+- ADC2 conflicts with Wi-Fi on silicon that exposes it; the resolver rejects
+  that combination with `Adc2WifiConflict`.
+- The device is exposed on `Context` as `ctx.<id>()` with a `read()` method for
+  both blocking and async runtimes.
+
+### 2.7 Addressable LEDs (`# devices` `<ws2812>`)
+
+- `<ws2812 id="strip" gpio="gpio8" length="8" />` — `id`, `gpio` (output pin),
+  and `length` (`1`–`256`) are required.
+- Each strip claims an RMT transmit channel and owns its pin. The generated
+  driver emits a wrapper with `set_pixel`, `clear`, `pixels`, and `show`.
+
+### 2.8 Wi-Fi (`# peripherals` `<wifi>`)
+
+- `<wifi id="radio" net.ssid="env:WIFI_SSID" net.pass="env:WIFI_PASS" />` —
+  `id`, `net.ssid` (1–32 bytes), and `net.pass` (at most 64 bytes, empty for
+  open networks) are required.
+- Wi-Fi requires explicit prerequisites: `runtime="async"` and
+  `<memory alloc="true" />`. Missing prerequisites produce actionable
+  diagnostics rather than silently changing policy.
+- The device is exposed on `Context` as `ctx.<id>()`.
+
+### 2.9 Bus Drivers (`# devices`)
+
+Devices from [`data/drivers.toml`](../data/drivers.toml) are bound to a bus with
+`bus="$bus_id"`. I2C devices use `address` (decimal or `0x`-prefixed hex); SPI
+devices use a chip-select pin with `cs`:
 
 ```xml
 <tmp102 id="temp_a" bus="$i2c0" address="0x48" />
@@ -328,15 +376,28 @@ Devices from [`data/drivers/manifest.toml`](../data/drivers/manifest.toml) are b
 <mhz19b id="co2" bus="$uart1" />
 ```
 
-- `id` and `bus` are required. Add `address` for I2C drivers, or `cs` (a `gpioN` pin) for SPI drivers. UART drivers take no extra attribute.
-- `bus` must reference a bus in `# peripherals` whose kind matches the driver manifest.
-- `address` must be valid for the driver (TMP102 and ADS1115 accept `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`; BQ27220 accepts `0x55`).
-- `cs` claims an exclusive pin. An SPI bus may have more than one device, each with its own `cs` pin. A UART bus may have only one device.
-- A device requires a driver that supports the project runtime. SHT31 is blocking only, BQ27220 is async only, and TMP102, ADS1115, TMP123, and MH-Z19B support both.
-- Each I2C device adds its driver crate to the generated `Cargo.toml`, plus shared-bus wrapper crates when a bus is shared. TMP123 is a raw SPI driver and MH-Z19B is a raw UART driver: the generated `Context` talks to them over `esp-hal` SPI and UART, so they add no crate.
-- The device is exposed on `Context` as `ctx.<id>()`. TMP123 exposes `read_temperature()` (`f32`) and `read_raw()` (`u16`). MH-Z19B exposes `read_co2()` (`u16`, ppm).
+- `id` and `bus` are required. Add `address` for I2C drivers, or `cs` (a `gpioN`
+  pin) for SPI drivers. UART drivers take no extra attribute.
+- `bus` must reference a bus in `# peripherals` whose kind matches the driver
+  contract.
+- `address` must be valid for the driver (TMP102 and ADS1115 accept
+  `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`; BQ27220 accepts `0x55`).
+- `cs` claims an exclusive pin. An SPI bus may have more than one device, each
+  with its own `cs` pin. A UART bus may have only one device.
+- A device requires a driver that supports the project runtime. SHT31 is
+  blocking only, BQ27220 is async only, and TMP102, ADS1115, TMP123, and
+  MH-Z19B support both.
+- Each I2C device adds its driver crate to the generated `Cargo.toml`, plus
+  shared-bus wrapper crates when a bus is shared. TMP123 is a raw SPI driver and
+  MH-Z19B is a raw UART driver: the generated `Context` talks to them over
+  `esp-hal` SPI and UART, so they add no crate.
+- The device is exposed on `Context` as `ctx.<id>()`. TMP123 exposes
+  `read_temperature()` (`f32`) and `read_raw()` (`u16`). MH-Z19B exposes
+  `read_co2()` (`u16`, ppm).
 
-#### `<led>` and `<button>` *(in `# devices`)*
+### 2.10 GPIO Devices (`# devices`)
+
+#### `<led>` and `<button>`
 - `id` *(required)* — unique Rust-safe identifier; also names the generated
   `Context` accessor (`ctx.<id>()`).
 - `gpio` *(required)* — the physical pin name, for example `gpio="gpio6"`.
@@ -346,34 +407,24 @@ Devices from [`data/drivers/manifest.toml`](../data/drivers/manifest.toml) are b
 - A device consumes that pin's exclusive ownership; binding two devices to the
   same pin fails Stage 2 with both owners named.
 
-#### `<gpio>` *(in `# devices`, raw pin escape hatch)*
-- `id` *(required)* — unique Rust-safe identifier; names the generated `Context`
-  accessor (`ctx.<id>()`).
+#### `<gpio>` *(raw pin escape hatch)*
+- `id` *(required)* — unique Rust-safe identifier; names the generated
+  `Context` accessor (`ctx.<id>()`).
 - `gpio` *(required)* — the physical pin name, for example `gpio="gpio4"`.
 - `direction` *(required)* — `"input"` or `"output"`.
 - Exposes a raw linearly-owned pin on `Context` as a hardware escape hatch.
-  Resolves to one `Exclusive` pin resource in `SystemIR`.
 
-### 2.2 Target Schema & Language Rules (Planned M2+)
-
-As hardware sections come online, Stage 2 enforces these rules uniformly:
+### 2.11 Cross-Cutting Rules
 
 #### Explicit Over Implicit (Require, Don't Silently Infer)
 - System policies in `# esp32gorge` are declared explicitly in domain terms:
-  - `runtime="blocking"` or `"async"` (with `"embassy"` accepted as an alias)
-  - `<console output="uart|usb-serial-jtag" />`
-  - `<logger format="log|defmt|none" />`
-  - `<panic handler="backtrace|rtt|halt" />`
-  - `<memory alloc="false|true" />`
-  - `<hal unstable="false|true" />`
+  `runtime`, `<console>`, `<logger>`, `<panic>`, `<memory>`, and `<hal>`.
 - Peripherals and services never silently escalate runtime or memory policy. For
   example, `<wifi>` requires `async` execution and `alloc="true"`; if either is
   disabled, Stage 2 fails with an actionable diagnostic rather than turning them
   on implicitly.
-- `<esp-generate ... />` and `<options ... />` remain available as **explicit
-  toolchain escape hatches** for backend-specific flags (such as `probe-rs`,
-  `embedded-test`, or `stack-smashing-protection`), validated against project
-  settings.
+- Backend toolchain settings never appear in ESPF; the compiler emits the
+  complete crate scaffold and Cargo manifests directly from `SystemIR`.
 
 #### Linear Hardware Ownership & `$id` References
 - Elements referenced by other elements declare a unique `id="..."`.
@@ -381,25 +432,25 @@ As hardware sections come online, Stage 2 enforces these rules uniformly:
   referenced this way: pin attributes always use the physical `gpioN` name.
 - Physical silicon resources (pins, peripheral blocks, DMA channels) are linear
   singletons:
-  - Two peripherals cannot claim the same pin (enforced now).
+  - Two peripherals cannot claim the same pin.
   - Multiple devices may share a bus only via explicit shared-bus semantics
     (lowered by the backend to an appropriate sync/async wrapper).
   - A raw pin is exposed on `Context` with a `<gpio id="..." gpio="gpioN"
-    direction="..." />` element in `# devices` (a hardware escape hatch for
-    `src/app.rs`), still consuming that resource linearly so nothing else can
-    alias it.
+    direction="..." />` element in `# devices`, still consuming that resource
+    linearly so nothing else can alias it.
 
-#### Substitutions: `env:NAME` *(Planned M2+)*
-Any attribute value written exactly `env:NAME` will be resolved in a single pass
+#### Substitutions: `env:NAME`
+Any attribute value written exactly `env:NAME` is resolved in a single pass
 before validation from a `substitutions.env` file beside the `.espf.txt` or
 from the process environment (process environment takes precedence). A value of
-`env:` with no name or `env: NAME` with whitespace remains literal text.
+`env:` with no name or `env: NAME` with whitespace remains literal text. A
+missing referenced variable fails with `MissingEnvVar`.
 
 ---
 
 ## 3. Diagnostics
 
-### Stage 1 Syntax Errors (`espf.blood`, Implemented)
+### Stage 1 Syntax Errors (`espf.blood`)
 
 | Code | `ParseErrorKind` | Meaning |
 |---|---|---|
@@ -409,23 +460,41 @@ from the process environment (process environment takes precedence). A value of
 | `E0104` | `MissingSection` | One of the four required sections (`esp32gorge`, `peripherals`, `devices`, `services`) is missing. |
 | `E0105` | `UnknownSection` | A section name outside the four allowed sections (such as `# components`). |
 
-### Stage 2 Resolution Errors (`resolve.blood`, Implemented)
+### Stage 2 Resolution Errors (`resolve.blood`)
 
-Stage 2 reports `ResolveError` diagnostics with source position (`line:column`)
-and `ResolveErrorKind`:
+Stage 2 reports `ResolveError` diagnostics with source position (`line:column`),
+a severity, and a `ResolveErrorKind` remediation hint:
 
 | `ResolveErrorKind` | Meaning |
 |---|---|
-| `UnsupportedContent` | Element placed in a section not yet supported in the current milestone. |
-| `MissingElement` | Required element (e.g., `<project>`) is missing from `# esp32gorge`. |
-| `DuplicateElement` | Singleton element (`<project>`, `<esp-generate>`, `<console>`) appears more than once. |
-| `UnknownElement` | Unrecognized tag name in a section. |
-| `MissingAttribute` | Required attribute is absent on an element. |
-| `DuplicateAttribute` | Scalar attribute appears more than once on the same element. |
-| `UnknownAttribute` | Unrecognized attribute on an element. |
-| `InvalidValue` | Attribute fails type, list-vs-scalar, shape, package-name, enum, pin, or cross-attribute checks. |
-| `DuplicateId` | Two elements declare the same `id`. |
-| `UnknownReference` | A `$id` reference does not match any declared element ID. |
 | `UnknownChip` | `chip` is not present in `data/chips.toml`. |
+| `PinOutOfRange` | Pin number does not exist on the target chip. |
+| `PinFlashReserved` | Pin is reserved for integrated SPI flash. |
+| `PinPsramReserved` | Pin is reserved for PSRAM. |
+| `PinInputOnly` | Output-capable pin requested from an input-only pin. |
+| `PinCapabilityMismatch` | Pin does not expose the requested capability (for example ADC). |
+| `PinConflict` | Pin was already claimed by another element. |
+| `PeripheralExhausted` | The chip has no free instance of the requested peripheral. |
+| `PeripheralConflict` | The peripheral block or channel is already claimed. |
+| `DmaExhausted` | No free DMA channel remains. |
+| `ChannelExhausted` | No free hardware channel remains. |
+| `MissingAttribute` | Required attribute is absent on an element. |
+| `InvalidValue` | Attribute fails type, enum, pin, range, or cross-attribute checks. |
+| `InvalidIdentifier` | `id` or project name is not a valid safe identifier. |
+| `DuplicateId` | Two elements declare the same `id`. |
+| `AttributeShape` | Attributes mix `=`/`+=`, repeat a scalar, or have an invalid dotted key. |
+| `MissingEnvVar` | An `env:NAME` reference has no matching substitution value. |
 | `UnknownRuntime` | `runtime` is not a recognized execution mode. |
-| `UnknownProfile` | `profile` is not present in `data/esp-generate-options.toml`. |
+| `UnknownConsole` | `output` is not `"uart"` or `"usb-serial-jtag"`. |
+| `UnknownLogger` | `format` is not `"log"`, `"defmt"`, or `"none"`. |
+| `UnknownPanic` | `handler` is not `"backtrace"`, `"rtt"`, or `"halt"`. |
+| `UnknownTag` | Tag is not supported in the section where it appears. |
+| `UnknownBus` | A `$id` bus reference does not match any declared bus. |
+| `BusKindMismatch` | Driver requires a different bus kind than the referenced bus. |
+| `InvalidAddress` | I2C address is malformed or not valid for the driver. |
+| `UnsupportedDriverMode` | Driver does not support the project runtime. |
+| `UartBusFull` | A UART bus already has a device. |
+| `UnknownTimer` | A `$id` timer reference does not match a declared `<ledc>`. |
+| `WifiRequiresAsync` | `<wifi>` was declared with a blocking runtime. |
+| `WifiRequiresAlloc` | `<wifi>` was declared without `<memory alloc="true" />`. |
+| `Adc2WifiConflict` | An ADC2 channel was declared together with `<wifi>`. |

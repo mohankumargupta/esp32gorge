@@ -6,7 +6,6 @@ PWM FADE EXAMPLE
   <project name="pwm_fade"
            chip="esp32c3"
            runtime="blocking" />
-  <esp-generate profile="minimal" />
 
 # peripherals
   <ledc id="ledc0" frequency="1kHz" duty_bits="8" />

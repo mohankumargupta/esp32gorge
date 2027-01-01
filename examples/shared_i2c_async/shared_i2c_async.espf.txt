@@ -6,7 +6,6 @@ SHARED I2C ASYNC EXAMPLE
   <project name="shared_i2c_async"
            chip="esp32c3"
            runtime="async" />
-  <esp-generate profile="async" />
   <console output="uart" />
 
 # peripherals

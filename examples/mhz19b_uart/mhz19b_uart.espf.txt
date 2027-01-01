@@ -6,7 +6,6 @@ MHZ19B UART EXAMPLE
   <project name="mhz19b_uart"
            chip="esp32c3"
            runtime="blocking" />
-  <esp-generate profile="minimal" />
   <console output="uart" />
 
 # peripherals

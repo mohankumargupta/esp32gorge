@@ -6,7 +6,6 @@ HELLOWORLD EXAMPLE
   <project name="helloworld"
            chip="esp32c3"
            runtime="embassy" />
-  <esp-generate profile="embassy" />
   <console output="uart" />
 
 # peripherals

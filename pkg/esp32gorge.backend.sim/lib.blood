@@ -1,1 +1,0 @@
-// sim backend: lowers SystemIR to Vec<Artifact> for the host std simulator.

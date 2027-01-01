@@ -6,7 +6,6 @@ BLINKY EXAMPLE
   <project name="blinky"
            chip="esp32c3"
            runtime="blocking" />
-  <esp-generate profile="minimal" />
 
 # peripherals
 

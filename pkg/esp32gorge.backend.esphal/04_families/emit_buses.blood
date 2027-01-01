@@ -1,0 +1,146 @@
+namespace esp32gorge.backend.esphal
+
+// I2C/SPI/UART bus emitter. Single-device buses stay exclusive; multi-device
+// buses are shared via StaticCell (RefCellDevice for blocking, Mutex +
+// I2cDevice/SpiDevice for async) inside one shared code path.
+
+fn option_u8_text(value: Option<u8>) -> str {
+    if value is .Some(number) {
+        return "${number}"
+    }
+    "0"
+}
+
+fn option_u32_text(value: Option<u32>) -> str {
+    if value is .Some(number) {
+        return "${number}"
+    }
+    "0"
+}
+
+fn is_async(runtime: esp32gorge.core.ExecutionModel) -> bool {
+    runtime == esp32gorge.core.ExecutionModel.Async
+}
+
+pub fn i2c_bus_type(runtime: esp32gorge.core.ExecutionModel, shared: bool) -> str {
+    if is_async(runtime) {
+        if shared {
+            return "embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>"
+        }
+        return "esp_hal::i2c::master::I2c<'static, esp_hal::Async>"
+    }
+    if shared {
+        return "embedded_hal_bus::i2c::RefCellDevice<'static, esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>"
+    }
+    "esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>"
+}
+
+pub fn spi_bus_type(runtime: esp32gorge.core.ExecutionModel, shared: bool) -> str {
+    if is_async(runtime) {
+        if shared {
+            return "embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::spi::master::Spi<'static, esp_hal::Async>, esp_hal::gpio::Output<'static>>"
+        }
+        return "esp_hal::spi::master::Spi<'static, esp_hal::Async>"
+    }
+    if shared {
+        return "embedded_hal_bus::spi::RefCellDevice<'static, esp_hal::spi::master::Spi<'static, esp_hal::Blocking>, esp_hal::gpio::Output<'static>, esp_hal::delay::Delay>"
+    }
+    "esp_hal::spi::master::Spi<'static, esp_hal::Blocking>"
+}
+
+pub fn uart_bus_type(runtime: esp32gorge.core.ExecutionModel) -> str {
+    if is_async(runtime) {
+        return "esp_hal::uart::Uart<'static, esp_hal::Async>"
+    }
+    "esp_hal::uart::Uart<'static, esp_hal::Blocking>"
+}
+
+fn add_shared_bus_deps(mut out: ComponentEmission, runtime: esp32gorge.core.ExecutionModel) {
+    out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
+    if is_async(runtime) {
+        out.deps.push(CargoDep { name: "embassy-sync", version: "0.8.0", features: [] })
+        out.deps.push(CargoDep { name: "embassy-embedded-hal", version: "0.6.0", features: [] })
+    } else {
+        out.deps.push(CargoDep { name: "embedded-hal-bus", version: "0.3.0", features: [] })
+    }
+}
+
+pub fn emit_i2c_bus(
+    bus: esp32gorge.core.BusComponent,
+    shared: bool,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> ComponentEmission {
+    let out = ComponentEmission.empty()
+    let local = "__gorge_${bus.id}"
+    let peripheral = "I2C${bus.id[3..]}"
+    let frequency = option_u32_text(bus.frequency_hz)
+    let sda = option_u8_text(bus.sda)
+    let scl = option_u8_text(bus.scl)
+    let expr = "esp_hal::i2c::master::I2c::new(peripherals.${peripheral}, esp_hal::i2c::master::Config::default().with_frequency(esp_hal::time::Rate::from_hz(${frequency}))).unwrap().with_sda(peripherals.GPIO${sda}).with_scl(peripherals.GPIO${scl})"
+    if is_async(runtime) {
+        expr = "${expr}.into_async()"
+    }
+    out.init_stmts.push("let ${local} = ${expr};")
+    if shared {
+        if is_async(runtime) {
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_bus_${bus.id}: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${local}_bus = __gorge_bus_${bus.id}.init(embassy_sync::mutex::Mutex::new(${local}));")
+        } else {
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_bus_${bus.id}: static_cell::StaticCell<core::cell::RefCell<esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${local}_bus = __gorge_bus_${bus.id}.init(core::cell::RefCell::new(${local}));")
+        }
+        add_shared_bus_deps(mut out, runtime)
+    }
+    out
+}
+
+pub fn emit_spi_bus(
+    bus: esp32gorge.core.BusComponent,
+    shared: bool,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> ComponentEmission {
+    let out = ComponentEmission.empty()
+    let local = "__gorge_${bus.id}"
+    let peripheral = "SPI${bus.id[3..]}"
+    let frequency = option_u32_text(bus.frequency_hz)
+    let mode = option_u8_text(bus.spi_mode)
+    let sck = option_u8_text(bus.sck)
+    let mosi = option_u8_text(bus.mosi)
+    let expr = "esp_hal::spi::master::Spi::new(peripherals.${peripheral}, esp_hal::spi::master::Config::default().with_frequency(esp_hal::time::Rate::from_hz(${frequency})).with_mode(esp_hal::spi::Mode::_${mode})).unwrap().with_sck(peripherals.GPIO${sck}).with_mosi(peripherals.GPIO${mosi})"
+    if bus.miso is .Some(miso_pin) {
+        expr = "${expr}.with_miso(peripherals.GPIO${miso_pin})"
+    }
+    if is_async(runtime) {
+        expr = "${expr}.into_async()"
+    }
+    out.init_stmts.push("let ${local} = ${expr};")
+    if shared {
+        if is_async(runtime) {
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_bus_${bus.id}: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::spi::master::Spi<'static, esp_hal::Async>>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${local}_bus = __gorge_bus_${bus.id}.init(embassy_sync::mutex::Mutex::new(${local}));")
+        } else {
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_bus_${bus.id}: static_cell::StaticCell<core::cell::RefCell<esp_hal::spi::master::Spi<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${local}_bus = __gorge_bus_${bus.id}.init(core::cell::RefCell::new(${local}));")
+        }
+        add_shared_bus_deps(mut out, runtime)
+    }
+    out
+}
+
+pub fn emit_uart_bus(
+    bus: esp32gorge.core.BusComponent,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> ComponentEmission {
+    let out = ComponentEmission.empty()
+    let local = "__gorge_${bus.id}"
+    let peripheral = "UART${bus.id[4..]}"
+    let baud = option_u32_text(bus.baud_rate)
+    let tx = option_u8_text(bus.tx)
+    let rx = option_u8_text(bus.rx)
+    let expr = "esp_hal::uart::Uart::new(peripherals.${peripheral}, esp_hal::uart::Config::default().with_baudrate(${baud})).unwrap().with_tx(peripherals.GPIO${tx}).with_rx(peripherals.GPIO${rx})"
+    if is_async(runtime) {
+        expr = "${expr}.into_async()"
+    }
+    out.init_stmts.push("let ${local} = ${expr};")
+    out
+}

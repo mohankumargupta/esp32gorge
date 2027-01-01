@@ -6,7 +6,6 @@ WIFI STATION EXAMPLE
   <project name="wifi_station"
            chip="esp32c3"
            runtime="async" />
-  <esp-generate profile="async" />
   <console output="uart" />
   <memory alloc="true" />
 

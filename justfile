@@ -5,11 +5,10 @@ default:
     @just --list
 
 generate:
-    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/chips.blood.j2 {{justfile_directory()}}/data/chips.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/chips.blood
-    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/esp-generate-options.blood.j2 {{justfile_directory()}}/data/esp-generate-options.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/esp-generate-options.blood
-    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/drivers_core.blood.j2 {{justfile_directory()}}/data/drivers.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/drivers_core.blood
-    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/esphal_targets.blood.j2 {{justfile_directory()}}/data/esphal_targets.toml -o {{justfile_directory()}}/pkg/esp32gorge.backend.esphal/targets.blood
-    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/templates/drivers_esphal.blood.j2 {{justfile_directory()}}/data/drivers.toml -o {{justfile_directory()}}/pkg/esp32gorge.backend.esphal/drivers_esphal.blood
+    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/codegen/chips.blood.j2 {{justfile_directory()}}/data/chips.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/02_catalog/chips.blood
+    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/codegen/drivers_core.blood.j2 {{justfile_directory()}}/data/drivers.toml -o {{justfile_directory()}}/pkg/esp32gorge.core/02_catalog/drivers_core.blood
+    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/codegen/esphal_targets.blood.j2 {{justfile_directory()}}/data/esphal_targets.toml -o {{justfile_directory()}}/pkg/esp32gorge.backend.esphal/01_catalog/targets.blood
+    minijinja-cli --format toml --autoescape none --strict --trim-blocks --lstrip-blocks {{justfile_directory()}}/codegen/drivers_esphal.blood.j2 {{justfile_directory()}}/data/drivers.toml -o {{justfile_directory()}}/pkg/esp32gorge.backend.esphal/01_catalog/drivers_esphal.blood
 
 generate-check:
     @tmp="$(mktemp -d)"; status=0; \
@@ -21,11 +20,10 @@ generate-check:
             echo "FAIL: $3 is stale; run 'just generate'"; return 1; \
         fi; \
     }; \
-    check_gen templates/chips.blood.j2 data/chips.toml pkg/esp32gorge.core/chips.blood || status=1; \
-    check_gen templates/esp-generate-options.blood.j2 data/esp-generate-options.toml pkg/esp32gorge.core/esp-generate-options.blood || status=1; \
-    check_gen templates/drivers_core.blood.j2 data/drivers.toml pkg/esp32gorge.core/drivers_core.blood || status=1; \
-    check_gen templates/esphal_targets.blood.j2 data/esphal_targets.toml pkg/esp32gorge.backend.esphal/targets.blood || status=1; \
-    check_gen templates/drivers_esphal.blood.j2 data/drivers.toml pkg/esp32gorge.backend.esphal/drivers_esphal.blood || status=1; \
+    check_gen codegen/chips.blood.j2 data/chips.toml pkg/esp32gorge.core/02_catalog/chips.blood || status=1; \
+    check_gen codegen/drivers_core.blood.j2 data/drivers.toml pkg/esp32gorge.core/02_catalog/drivers_core.blood || status=1; \
+    check_gen codegen/esphal_targets.blood.j2 data/esphal_targets.toml pkg/esp32gorge.backend.esphal/01_catalog/targets.blood || status=1; \
+    check_gen codegen/drivers_esphal.blood.j2 data/drivers.toml pkg/esp32gorge.backend.esphal/01_catalog/drivers_esphal.blood || status=1; \
     rm -rf "$tmp"; exit $status
 
 check:

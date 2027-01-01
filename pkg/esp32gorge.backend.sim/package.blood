@@ -1,6 +1,0 @@
-Package {
-    name: "esp32gorge.backend.sim"
-    version: "0.1.0"
-    caps: []
-    deps: [Dep { name: "esp32gorge.core" }]
-}

@@ -26,8 +26,8 @@ It combines the sharpest lessons from **Zephyr** (declarative SoC/binding catalo
 ```
 
 **Why this fixes the current fragility immediately:**
-* **Zero runtime `esp-generate` or `Cargo.toml` string patching:** `esp-generate` and `esp-metadata` become *maintainer tools* run offline (via `just generate`) to refresh `data/chips/*.toml` and `data/targets/*.toml`. User builds run 100% inside the single native Blood binary in milliseconds.
-* **Zero `minijinja-cli` subprocesses or CLI JSON escaping:** Pure Blood functions build typed `Artifact` strings directly using Blood’s inline 24-byte `str` + `view str`.
+* **Zero runtime `esp-generate` or `Cargo.toml` string patching:** `minijinja-cli` and the templates under `codegen/` are *maintainer-only* tools run offline (via `just generate`) to project `data/*.toml` into Blood catalog tables. User builds run 100% inside the single native Blood binary in milliseconds.
+* **Zero `minijinja-cli` subprocesses or CLI JSON escaping at build time:** Pure Blood functions build typed `Artifact` strings directly using Blood’s inline 24-byte `str` + `view str`.
 
 ---
 
@@ -39,13 +39,12 @@ Strict separation between silicon truth and target toolchains:
 pkg/
   esp32gorge.core/          (caps: [] — zero Rust/Cargo/esp-hal concepts)
   esp32gorge.backend.esphal/ (caps: [] — lowers SystemIR -> Vec<Artifact> for esp-hal)
-  esp32gorge.backend.sim/   (caps: [] — lowers SystemIR -> Vec<Artifact> for host std sim)
   esp32gorge.cli/           (caps: [Fs, Env, Process, Stdio] — arg parse, env load, atomic sync)
 ```
 
-**Splitting `data/drivers/manifest.toml` cleanly:**
-* `core_drivers.toml` -> `DriverContract` in `core`: `bus: BusKind`, valid `addresses`, `blocking: bool`, `async: bool`, `requires_cs: bool`, `kind: DriverKind` (an `enum`!). **Zero crate names or versions.**
-* `esphal_drivers.toml` -> `EspHalDriverSpec` in `backend.esphal`: maps `DriverKind` -> `crate_name`, `version`, `async_feature`, Rust type, init style.
+**One `data/drivers.toml`, projected into two Blood catalogs by `just generate`:**
+* Core projection -> `DriverContract` in `core`: `bus: BusKind`, valid `addresses`, `blocking: bool`, `async: bool`, `requires_cs: bool`, `kind: DriverKind` (an `enum`). **Zero crate names or versions.**
+* Backend projection -> `EspHalDriverSpec` in `backend.esphal`: maps `DriverKind` -> `crate_name`, `version`, `async_feature`.
 
 ---
 
@@ -74,7 +73,7 @@ Instead of building `SystemIR` first and running O(N²) post-hoc checks in `vali
 
 #### C. Unified `SystemIR` (No Split `AppSurface`)
 * `SystemIR` holds:
-  * `policy: SystemPolicy` (`execution: Blocking | Async`, `console`, `logger`, `panic`, `alloc`, `hal_unstable`, plus optional quarantined `ToolchainHints`)
+  * `policy: SystemPolicy` (`runtime: Blocking | Async`, `console`, `logger`, `panic`, `alloc`, `hal_unstable`)
   * `components: Vec<Component>` — a closed algebraic `enum` (`Gpio`, `I2cBus`, `SpiBus`, `UartBus`, `PwmTimer`, `PwmChannel`, `AdcChannel`, `BusDevice`, `Wifi`, …) indexed by `@derive(Copy) NodeId { pub id: u32 }` (Blood has no tuple structs)
   * `edges: Vec<DepEdge>` (`from: NodeId, to: NodeId` — e.g. `BusDevice -> I2cBus`, `PwmChannel -> PwmTimer`, `Wifi -> Async + Alloc`)
   * `exports: Vec<ContextExport>` — **one unified list** of everything exposed on `ctx.<id>()` (LEDs, buttons, raw pins, I2C/SPI/UART devices, PWM channels, ADC readers)
@@ -87,18 +86,26 @@ Instead of building `SystemIR` first and running O(N²) post-hoc checks in `vali
 Every peripheral or device module (`emit_i2c.blood`, `emit_pwm.blood`, `emit_adc.blood`, `emit_driver.blood`) implements a pure function returning one small, fixed struct—never touching a global mega-template:
 
 ```blood
+pub struct ContextField {
+    pub name: str,
+    pub rust_type: str,
+    pub imports: Vec<str>,          // imports required only by this context field
+}
+
 pub struct ComponentEmission {
+    pub id: str,
     pub deps: Vec<CargoDep>,        // deduplicated & version-conflict checked!
     pub imports: Vec<str>,
     pub static_decls: Vec<str>,     // e.g. StaticCell for shared buses
+    pub pre_console_stmts: Vec<str>, // e.g. heap init emitted before console bring-up
     pub init_stmts: Vec<str>,       // uses __gorge_<id> internal names (zero shadowing!)
     pub context_field: Option<ContextField>,
-    pub extra_files: Vec<Artifact>, // e.g. src/drivers/tmp123.rs emitted only if used
+    pub extra_files: Vec<Artifact>, // e.g. src/adc.rs or src/drivers/tmp123.rs emitted only if used
 }
 ```
 
 #### B. Compiler-Enforced Exhaustiveness (Zero Silent Fallbacks)
-* `emit_component(comp: view Component, mode: ExecutionModel)` and `emit_driver(kind: DriverKind, ...)` use exhaustive `match` on Blood `enum`s.
+* The component dispatch in `lower.blood` and `emit_bus_device(kind: DriverKind, ...)` use exhaustive `match` on Blood `enum`s.
 * If you add a new peripheral or driver to TOML without adding its emitter arm, **`blood check` fails immediately**. Silent `tmp1x2` fallbacks become impossible.
 
 #### C. Unifying Blocking & Async Without Duplication
@@ -117,7 +124,7 @@ service Backend {
     fn lower(ir: view SystemIR) -> Vec<Artifact> fails { LowerError }
 }
 ```
-* `esp32gorge.cli` parses `--backend esp-hal|sim` and invokes `provide { EspHalBackend.Layer }` or `provide { SimHostBackend.Layer }` with **zero `dyn` dispatch** and zero changes to `core`.
+* `esp32gorge.cli` currently provides `EspHalBackend.Layer` for `--backend esp-hal`; a future backend adds its own package implementing the same service and is selected in `cli` with **zero `dyn` dispatch** and zero changes to `core`.
 
 ---
 
@@ -130,10 +137,11 @@ service Backend {
 
 ### 6. Verification Pyramid (Fast Feedback + Zero Drift)
 
-1. **`just verify` (< 1 second, zero external tools):**
+1. **`just verify` (fast, pure Blood plus offline codegen check):**
    * **Freshness check:** verifies `data/*.toml` and generated `*.blood` tables match.
+   * **Static checks:** `blood check` and `blood lint`.
    * **Pure unit tests:** parser, linear `Board` allocator (flash pins, strapping, peripheral counts, DMA exhaustion), multi-error diagnostics with exact `line:column`.
-   * **In-memory `Vec<Artifact>` golden snapshot tests:** diffs rendered `Cargo.toml`, `platform.rs`, and `context.rs` strings directly in Blood for blocking, async, shared SPI/I2C, PWM, and `sim`—catching template/codegen bugs instantly without invoking `cargo` or `espemu`.
+   * **In-memory `Vec<Artifact>` golden snapshot tests:** diffs rendered `Cargo.toml`, `platform.rs`, and `context.rs` strings directly in Blood for blocking, async, shared SPI/I2C, PWM, ADC, WS2812, Wi-Fi, and drivers—catching codegen bugs instantly without invoking `cargo` or `espemu`.
 2. **`just e2e` (Hardware-in-the-loop WASM co-simulation):**
    * `test_examples.py` verifies bootloader/startup across all examples once.
    * Per-example tests in `e2e/examples/*` only assert actual peripheral/driver behavior against `espemu` + WASM parts.
@@ -143,6 +151,6 @@ service Backend {
 ### The Organic Growth Rule (The Payoff)
 
 Under this architecture, adding anything new follows one predictable, minimal path:
-* **New Chip:** Refresh `data/chips/<chip>.toml` from `esp-metadata` -> `just generate`. Zero `.blood` logic changes.
-* **New I2C/SPI Sensor Crate:** Add 1 entry to `data/drivers.toml` -> add 1 `match` arm in `esphal_drivers` (compiler-enforced) -> add 1 snapshot assertion.
-* **New Peripheral Family (e.g., `LEDC/PWM` or `ADC`):** Add 1 `Component` variant -> 1 `resolve_<fam>.blood` file claiming linear tokens -> 1 `emit_<fam>.blood` file returning `ComponentEmission` -> 1 `match` arm in `Backend`. **No existing peripheral files or giant templates are touched.**
+* **New Chip:** Add an entry to `data/chips.toml` and `data/esphal_targets.toml` -> `just generate`. Zero `.blood` logic changes.
+* **New I2C/SPI Sensor Crate:** Add 1 entry to `data/drivers.toml` -> `just generate` -> add 1 `match` arm in `emit_drivers.blood` (compiler-enforced) -> add 1 snapshot assertion.
+* **New Peripheral Family (e.g., `LEDC/PWM` or `ADC`):** Add 1 `Component` variant in `ir.blood` -> 1 `family_<x>.blood` resolver claiming linear tokens -> 1 router line in `resolve.blood` -> 1 `emit_<x>.blood` returning `ComponentEmission` -> 1 dispatch arm in `lower.blood`. **No existing family resolver, emitter, global scaffold, or template is touched.**

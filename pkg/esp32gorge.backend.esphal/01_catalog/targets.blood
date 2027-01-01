@@ -1,0 +1,25 @@
+// Generated from data/esphal_targets.toml by `just generate`. Do not edit by hand.
+
+namespace esp32gorge.backend.esphal
+
+@derive(std.Eq, std.Show)
+pub struct EspHalTarget {
+    pub chip: str,
+    pub triple: str,
+    pub runner: str,
+}
+
+pub const RUST_VERSION: str = "1.100"
+
+pub const ESP_HAL_TARGETS: Vec<EspHalTarget> = [
+    EspHalTarget {
+        chip: "esp32c3",
+        triple: "riscv32imc-unknown-none-elf",
+        runner: "espflash flash --monitor --chip esp32c3",
+    },
+    EspHalTarget {
+        chip: "esp32c6",
+        triple: "riscv32imac-unknown-none-elf",
+        runner: "espflash flash --monitor --chip esp32c6",
+    },
+]

@@ -6,7 +6,6 @@ SHARED I2C EXAMPLE
   <project name="shared_i2c"
            chip="esp32c3"
            runtime="blocking" />
-  <esp-generate profile="minimal" />
 
 # peripherals
   <i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />

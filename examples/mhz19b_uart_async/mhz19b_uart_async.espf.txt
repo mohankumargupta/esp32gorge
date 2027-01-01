@@ -6,7 +6,6 @@ MHZ19B UART ASYNC EXAMPLE
   <project name="mhz19b_uart_async"
            chip="esp32c3"
            runtime="async" />
-  <esp-generate profile="async" />
   <console output="uart" />
 
 # peripherals

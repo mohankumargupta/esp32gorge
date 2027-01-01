@@ -6,7 +6,6 @@ SHARED SPI EXAMPLE
   <project name="shared_spi"
            chip="esp32c3"
            runtime="blocking" />
-  <esp-generate profile="minimal" />
   <console output="uart" />
 
 # peripherals

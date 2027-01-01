@@ -1,0 +1,195 @@
+namespace esp32gorge.core
+
+// Resolves manifest-backed bus devices against DriverContract.
+// Checks bus kind, address range, chip-select pin, runtime support, and the
+// single-device limit on UART buses.
+
+fn bus_kind_matches(block: BlockKind, wanted: BusKind) -> bool {
+    if wanted == BusKind.I2c {
+        return block == BlockKind.I2c
+    }
+    if wanted == BusKind.Spi {
+        return block == BlockKind.Spi
+    }
+    block == BlockKind.Uart
+}
+
+fn bus_kind_name(kind: BusKind) -> str {
+    if kind == BusKind.I2c {
+        "i2c"
+    } else if kind == BusKind.Spi {
+        "spi"
+    } else {
+        "uart"
+    }
+}
+
+fn block_kind_name(kind: BlockKind) -> str {
+    match kind {
+        BlockKind.I2c => "i2c",
+        BlockKind.Spi => "spi",
+        BlockKind.Uart => "uart",
+        BlockKind.Ledc => "ledc",
+        BlockKind.Dma => "dma",
+    }
+}
+
+fn address_is_valid(contract: DriverContract, address: u8) -> bool {
+    let i: u64 = 0
+    while i < contract.addresses.len() {
+        if contract.addresses[i] == address {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn resolve_device_element(
+    el: RawElement,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let tag = el.tag.clone()
+    let maybe_kind = driver_kind_for_tag(tag)
+    let .Some(kind) = maybe_kind else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.UnknownTag,
+            "unknown device tag <${tag}>",
+        )
+        return
+    }
+    let maybe_contract = driver_contract(kind)
+    let .Some(contract) = maybe_contract else { return }
+
+    // Resolve the bus reference and verify the bus kind.
+    let bus_found: Option<BusComponent> = Option.None
+    let bus_node: Option<NodeId> = Option.None
+    let bus_text = required_attr(el, "bus", subs)
+    if bus_text is .Some(text) {
+        let ref_name = parse_ref_name(text)
+        if ref_name is .Some(name) {
+            let found_bus = ir.find_bus(name)
+            if found_bus is .Some(bus) {
+                if bus_kind_matches(bus.bus.kind, contract.bus) {
+                    bus_found = Option.Some(bus)
+                    bus_node = ir.find_node(name)
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.BusKindMismatch,
+                        "<${tag}> requires a ${bus_kind_name(contract.bus)} bus, but '${name}' is a ${block_kind_name(bus.bus.kind)} bus",
+                    )
+                }
+            } else {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.UnknownBus,
+                    "bus '${text}' is not declared in # peripherals",
+                )
+            }
+        } else {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidValue,
+                "bus must be a reference like '$$i2c0', not '${text}'",
+            )
+        }
+    }
+
+    // I2C address.
+    let address: Option<u8> = Option.None
+    let address_ok: bool = true
+    if contract.bus == BusKind.I2c {
+        address_ok = false
+        let text = required_attr(el, "address", subs)
+        if text is .Some(value) {
+            let parsed = parse_u8_number(value)
+            if parsed is .Some(address_value) {
+                if address_is_valid(contract, address_value) {
+                    address = Option.Some(address_value)
+                    address_ok = true
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidAddress,
+                        "address '${value}' is not valid for <${tag}>",
+                    )
+                }
+            } else {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidAddress,
+                    "address '${value}' must be decimal or 0x-prefixed hex",
+                )
+            }
+        }
+    }
+
+    // SPI chip-select pin.
+    let cs: Option<u8> = Option.None
+    let cs_ok: bool = true
+    if contract.bus == BusKind.Spi {
+        if contract.requires_cs {
+            let pin = claim_pin_attr(mut board, el, "cs", PinCap.Output, subs)
+            if pin is .Some(pin_number) {
+                cs = Option.Some(pin_number)
+            } else {
+                cs_ok = false
+            }
+        } else if optional_attr(el, "cs", subs) is .Some(_extra) {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidValue,
+                "<${tag}> does not use a chip-select pin",
+            )
+        }
+    }
+
+    // Runtime support.
+    let blocking_mode = ir.policy.runtime == ExecutionModel.Blocking
+    let runtime_ok = if blocking_mode { contract.blocking } else { contract.async }
+    if !runtime_ok {
+        let mode = if blocking_mode { "blocking" } else { "async" }
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.UnsupportedDriverMode,
+            "<${tag}> does not support the ${mode} runtime",
+        )
+    }
+
+    // UART buses hold only one device.
+    let uart_ok: bool = true
+    if contract.bus == BusKind.Uart && bus_found is .Some(bus) {
+        if ir.bus_device_count(bus.id) >= 1u64 {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.UartBusFull,
+                "uart bus '${bus.id}' already has a device; a UART holds only one",
+            )
+            uart_ok = false
+        }
+    }
+
+    let id = claim_element_id(el, subs, ir)
+    let .Some(name) = id else { return }
+    let .Some(bus_component) = bus_found else { return }
+    let .Some(bus_dependency) = bus_node else { return }
+    if !address_ok || !cs_ok || !runtime_ok || !uart_ok {
+        return
+    }
+
+    let device = BusDeviceComponent {
+        id: name.clone(),
+        kind: kind,
+        bus_id: bus_component.id.clone(),
+        address: address,
+        cs: cs,
+        span: el.span,
+    }
+    let node = ir.push_component(Component.BusDevice(device))
+    ir.add_edge(node, bus_dependency)
+    ir.add_export(name, node, ExportKind.BusDevice, el.span)
+}
