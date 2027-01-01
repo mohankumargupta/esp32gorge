@@ -40,6 +40,7 @@ fn device_bus_expr(kind: esp32gorge.core.DriverKind, bus_id: str, shared: bool, 
         esp32gorge.core.DriverKind.Bq27220 => i2c_device_bus_expr(bus_id, shared, runtime),
         esp32gorge.core.DriverKind.Tmp123 => "__gorge_${bus_id}",
         esp32gorge.core.DriverKind.Mhz19b => "__gorge_${bus_id}",
+        esp32gorge.core.DriverKind.Ili9341 => "__gorge_${bus_id}",
     }
 }
 
@@ -83,6 +84,7 @@ fn driver_tag(kind: esp32gorge.core.DriverKind) -> str {
         esp32gorge.core.DriverKind.Bq27220 => "bq27220",
         esp32gorge.core.DriverKind.Tmp123 => "tmp123",
         esp32gorge.core.DriverKind.Mhz19b => "mhz19b",
+        esp32gorge.core.DriverKind.Ili9341 => "ili9341",
     }
 }
 
@@ -97,6 +99,34 @@ fn device_doc(device: esp32gorge.core.BusDeviceComponent, bus_id: str) -> str {
     }
     if device.kind == esp32gorge.core.DriverKind.Mhz19b {
         return "From `.espf.txt`: `<mhz19b id=\"${device.id}\" bus=\"${espf_ref_text(bus_id)}\" />`"
+    }
+    if device.kind == esp32gorge.core.DriverKind.Ili9341 {
+        let cs = if device.cs is .Some(pin) {
+            " cs=\"gpio${pin}\""
+        } else {
+            ""
+        }
+        let dc = if device.dc is .Some(pin) {
+            " dc=\"gpio${pin}\""
+        } else {
+            ""
+        }
+        let rst = if device.rst is .Some(pin) {
+            " rst=\"gpio${pin}\""
+        } else {
+            ""
+        }
+        let width = if device.width is .Some(value) {
+            " width=\"${value}\""
+        } else {
+            ""
+        }
+        let height = if device.height is .Some(value) {
+            " height=\"${value}\""
+        } else {
+            ""
+        }
+        return "From `.espf.txt`: `<ili9341 id=\"${device.id}\" bus=\"${espf_ref_text(bus_id)}\"${cs}${dc}${rst}${width}${height} />`"
     }
     let address = if device.address is .Some(value) {
         " address=\"${value}\""
@@ -134,6 +164,10 @@ fn device_rust_type(
             "crate::drivers::tmp123::Tmp123<${bus_type}>"
         }
         esp32gorge.core.DriverKind.Mhz19b => "crate::drivers::mhz19b::Mhz19b",
+        esp32gorge.core.DriverKind.Ili9341 => {
+            let bus_type = spi_bus_type(runtime, shared)
+            "crate::drivers::ili9341::Ili9341<${bus_type}>"
+        }
     }
 }
 
@@ -211,6 +245,40 @@ pub fn emit_bus_device(
             out.imports.push("use crate::drivers::mhz19b::Mhz19b;")
             out.init_stmts.push("let ${local} = Mhz19b::new(${bus_expr});")
             out.extra_files.push(esp32gorge.core.Artifact.new("src/drivers/mhz19b.rs", emit_raw_mhz19b(runtime)))
+        }
+        esp32gorge.core.DriverKind.Ili9341 => {
+            out.imports.push("use crate::drivers::ili9341::Ili9341;")
+            let cs_pin = addr_text(device.cs)
+            let dc_pin = addr_text(device.dc)
+            let bus_arg = tmp123_bus_expr(bus_id, cs_pin, shared, runtime)
+            let cs_arg = tmp123_cs_arg(cs_pin, shared)
+            let rst_arg = if device.rst is .Some(pin) {
+                "Some(Output::new(peripherals.GPIO${pin}, Level::High, OutputConfig::default()))"
+            } else {
+                "None"
+            }
+            let width_px = if device.width is .Some(value) {
+                "${value}"
+            } else {
+                "240"
+            }
+            let height_px = if device.height is .Some(value) {
+                "${value}"
+            } else {
+                "320"
+            }
+            out.init_stmts.push("let mut ${local} = Ili9341::new(${bus_arg}, ${cs_arg}, Output::new(peripherals.GPIO${dc_pin}, Level::Low, OutputConfig::default()), ${rst_arg}, ${width_px}, ${height_px});")
+            if is_async(runtime) {
+                out.init_stmts.push("let _ = ${local}.init(&crate::Delay::new()).await;")
+                out.deps.push(CargoDep { name: "embassy-embedded-hal", version: "0.6.0", features: [] })
+                out.deps.push(CargoDep { name: "embassy-sync", version: "0.8.0", features: [] })
+                out.deps.push(CargoDep { name: "embedded-hal-async", version: "1.0.0", features: [] })
+            } else {
+                out.init_stmts.push("let _ = ${local}.init(&crate::Delay::new());")
+                out.deps.push(CargoDep { name: "embedded-hal-bus", version: "0.3.0", features: [] })
+                out.deps.push(CargoDep { name: "embedded-hal", version: "1.0.0", features: [] })
+            }
+            out.extra_files.push(esp32gorge.core.Artifact.new("src/drivers/ili9341.rs", emit_raw_ili9341(runtime)))
         }
     }
     out

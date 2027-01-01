@@ -148,6 +148,63 @@ pub fn resolve_device_element(
         }
     }
 
+    // SPI display control pins and panel size.
+    let dc: Option<u8> = Option.None
+    let rst: Option<u8> = Option.None
+    let width: Option<u16> = Option.None
+    let height: Option<u16> = Option.None
+    let extra_ok: bool = true
+    if contract.bus == BusKind.Spi {
+        if contract.requires_dc {
+            let pin = claim_pin_attr(mut board, el, "dc", PinCap.Output, subs)
+            if pin is .Some(pin_number) {
+                dc = Option.Some(pin_number)
+            } else {
+                extra_ok = false
+            }
+        }
+        if contract.optional_rst {
+            let pin = claim_optional_pin_attr(mut board, el, "rst", PinCap.Output, subs)
+            if pin is .Some(pin_number) {
+                rst = Option.Some(pin_number)
+            }
+        }
+        if contract.has_size {
+            let width_px: u16 = 240u16
+            let height_px: u16 = 320u16
+            let width_text = optional_attr(el, "width", subs)
+            if width_text is .Some(value) {
+                let parsed = parse_u32_digits(value)
+                if parsed is .Some(number) && number >= 1u32 && number <= 320u32 {
+                    width_px = number.to_u16()
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "width '${value}' must be a number from 1 to 320",
+                    )
+                    extra_ok = false
+                }
+            }
+            let height_text = optional_attr(el, "height", subs)
+            if height_text is .Some(value) {
+                let parsed = parse_u32_digits(value)
+                if parsed is .Some(number) && number >= 1u32 && number <= 480u32 {
+                    height_px = number.to_u16()
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "height '${value}' must be a number from 1 to 480",
+                    )
+                    extra_ok = false
+                }
+            }
+            width = Option.Some(width_px)
+            height = Option.Some(height_px)
+        }
+    }
+
     // Runtime support.
     let blocking_mode = ir.policy.runtime == ExecutionModel.Blocking
     let runtime_ok = if blocking_mode { contract.blocking } else { contract.async }
@@ -177,7 +234,7 @@ pub fn resolve_device_element(
     let .Some(name) = id else { return }
     let .Some(bus_component) = bus_found else { return }
     let .Some(bus_dependency) = bus_node else { return }
-    if !address_ok || !cs_ok || !runtime_ok || !uart_ok {
+    if !address_ok || !cs_ok || !extra_ok || !runtime_ok || !uart_ok {
         return
     }
 
@@ -187,6 +244,10 @@ pub fn resolve_device_element(
         bus_id: bus_component.id.clone(),
         address: address,
         cs: cs,
+        dc: dc,
+        rst: rst,
+        width: width,
+        height: height,
         span: el.span,
     }
     let node = ir.push_component(Component.BusDevice(device))

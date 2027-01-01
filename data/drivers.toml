@@ -9,6 +9,9 @@
 # - blocking: whether the driver supports blocking embedded-hal
 # - async: whether the driver supports embedded-hal-async
 # - requires_cs: whether the bus device needs a chip-select pin
+# - requires_dc: whether the bus device needs a data/command pin (SPI displays)
+# - optional_rst: whether the bus device accepts an optional reset pin
+# - has_size: whether the bus device accepts width/height panel attributes
 #
 # esp-hal fields:
 # - crate: crates.io crate name ("" for built-in raw bus drivers)
@@ -22,6 +25,9 @@ addresses = [72, 73, 74, 75]
 blocking = true
 async = true
 requires_cs = false
+requires_dc = false
+optional_rst = false
+has_size = false
 crate = "tmp1x2"
 version = "1.1.0"
 async_feature = "async"
@@ -33,6 +39,9 @@ addresses = [68, 69]
 blocking = true
 async = false
 requires_cs = false
+requires_dc = false
+optional_rst = false
+has_size = false
 crate = "sht31"
 version = "0.3.3"
 async_feature = ""
@@ -44,6 +53,9 @@ addresses = [72, 73, 74, 75]
 blocking = true
 async = true
 requires_cs = false
+requires_dc = false
+optional_rst = false
+has_size = false
 crate = "embedded-ads111x"
 version = "0.1.3"
 async_feature = "async"
@@ -55,6 +67,9 @@ addresses = [85]
 blocking = false
 async = true
 requires_cs = false
+requires_dc = false
+optional_rst = false
+has_size = false
 crate = "bq27220-async"
 version = "0.1.0"
 async_feature = ""
@@ -66,6 +81,9 @@ addresses = []
 blocking = true
 async = true
 requires_cs = true
+requires_dc = false
+optional_rst = false
+has_size = false
 crate = ""
 version = ""
 async_feature = ""
@@ -77,6 +95,23 @@ addresses = []
 blocking = true
 async = true
 requires_cs = false
+requires_dc = false
+optional_rst = false
+has_size = false
+crate = ""
+version = ""
+async_feature = ""
+
+[drivers.ili9341]
+kind = "Ili9341"
+bus = "spi"
+addresses = []
+blocking = true
+async = true
+requires_cs = true
+requires_dc = true
+optional_rst = true
+has_size = true
 crate = ""
 version = ""
 async_feature = ""

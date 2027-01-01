@@ -87,6 +87,10 @@ pub struct BusDeviceComponent {
     pub bus_id: str,
     pub address: Option<u8>,
     pub cs: Option<u8>,
+    pub dc: Option<u8>,
+    pub rst: Option<u8>,
+    pub width: Option<u16>,
+    pub height: Option<u16>,
     pub span: SpanId,
 }
 

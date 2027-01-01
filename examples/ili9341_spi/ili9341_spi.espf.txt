@@ -1,0 +1,17 @@
+====================
+ILI9341 SPI DISPLAY EXAMPLE
+====================
+
+# esp32gorge
+  <project name="ili9341_spi"
+           chip="esp32c3"
+           runtime="blocking" />
+  <console output="uart" />
+
+# peripherals
+  <spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+
+# devices
+  <ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" width="240" height="320" />
+
+# services

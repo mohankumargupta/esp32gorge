@@ -47,4 +47,10 @@ pub const ESP_HAL_DRIVERS: Vec<EspHalDriverSpec> = [
         version: "",
         async_feature: "",
     },
+    EspHalDriverSpec {
+        kind: esp32gorge.core.DriverKind.Ili9341,
+        crate_name: "",
+        version: "",
+        async_feature: "",
+    },
 ]

@@ -1033,3 +1033,56 @@ test "ds18b20 snapshot supports several sensors sharing one bus" {
     assert driver.contains("pub struct Ds18b20_room")
     assert driver.contains("pub struct Ds18b20_pipe")
 }
+
+const ILI9341_SPI_SRC: str = r#"# esp32gorge
+<project name="ili9341_spi" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+# devices
+<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" width="240" height="320" />
+# services
+"#
+
+const ILI9341_ASYNC_SRC: str = r#"# esp32gorge
+<project name="ili9341_async" chip="esp32c3" runtime="async" />
+<console output="uart" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+# devices
+<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" />
+# services
+"#
+
+test "ili9341 blocking snapshot emits init and raw driver module" {
+    let artifacts = lower(resolve_src(ILI9341_SPI_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("use crate::drivers::ili9341::Ili9341;")
+    assert platform.contains("let mut __gorge_lcd = Ili9341::new(__gorge_spi2, Some(Output::new(peripherals.GPIO7, Level::High, OutputConfig::default())), Output::new(peripherals.GPIO5, Level::Low, OutputConfig::default()), Some(Output::new(peripherals.GPIO4, Level::High, OutputConfig::default())), 240, 320);")
+    assert platform.contains("let _ = __gorge_lcd.init(&crate::Delay::new());")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("/// From `.espf.txt`: `<ili9341 id=\"lcd\" bus=\"$$spi2\" cs=\"gpio7\" dc=\"gpio5\" rst=\"gpio4\" width=\"240\" height=\"320\" />`")
+    assert ctx.contains("pub lcd: crate::drivers::ili9341::Ili9341<esp_hal::spi::master::Spi<'static, esp_hal::Blocking>>")
+    assert generated(artifacts, "src/drivers/mod.rs") == "pub mod ili9341;\n"
+    let driver = generated(artifacts, "src/drivers/ili9341.rs")
+    assert driver.contains("pub trait Ili9341Bus")
+    assert driver.contains("pub fn fill(&mut self, color: u16)")
+    assert driver.contains("pub fn draw_pixel(&mut self, x: u16, y: u16, color: u16)")
+    assert driver.contains("0x2A")
+    assert driver.contains("0x2C")
+    assert generated(artifacts, "Cargo.toml").contains("embedded-hal-bus")
+}
+
+test "ili9341 async snapshot emits async init and raw driver" {
+    let artifacts = lower(resolve_src(ILI9341_ASYNC_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains(".into_async()")
+    assert platform.contains("let mut __gorge_lcd = Ili9341::new(__gorge_spi2, Some(Output::new(peripherals.GPIO7, Level::High, OutputConfig::default())), Output::new(peripherals.GPIO5, Level::Low, OutputConfig::default()), None, 240, 320);")
+    assert platform.contains("let _ = __gorge_lcd.init(&crate::Delay::new()).await;")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("pub lcd: crate::drivers::ili9341::Ili9341<esp_hal::spi::master::Spi<'static, esp_hal::Async>>")
+    let driver = generated(artifacts, "src/drivers/ili9341.rs")
+    assert driver.contains("pub async fn fill(&mut self, color: u16)")
+    assert driver.contains("embedded_hal_async::spi::SpiBus::write(self, data).await")
+    assert generated(artifacts, "Cargo.toml").contains("embassy-embedded-hal")
+}

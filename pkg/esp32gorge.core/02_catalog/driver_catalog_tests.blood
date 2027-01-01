@@ -21,11 +21,22 @@ test "driver contracts carry bus, addresses, and mode flags" {
 
     let mhz = driver_contract(DriverKind.Mhz19b).get()?
     assert mhz.bus == BusKind.Uart
+
+    let lcd = driver_contract(DriverKind.Ili9341).get()?
+    assert lcd.bus == BusKind.Spi
+    assert lcd.requires_cs
+    assert lcd.requires_dc
+    assert lcd.optional_rst
+    assert lcd.has_size
+    assert lcd.blocking
+    assert lcd.async
+    assert lcd.addresses == []
 }
 
 test "maps device tags to DriverKind" {
     assert driver_kind_for_tag("tmp102") == Option.Some(DriverKind.Tmp102)
     assert driver_kind_for_tag("mhz19b") == Option.Some(DriverKind.Mhz19b)
     assert driver_kind_for_tag("missing") == Option.None
-    assert driver_contracts().len() == 6
+    assert driver_contracts().len() == 7
+    assert driver_kind_for_tag("ili9341") == Option.Some(DriverKind.Ili9341)
 }

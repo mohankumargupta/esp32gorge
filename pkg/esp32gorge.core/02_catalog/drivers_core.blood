@@ -10,6 +10,7 @@ pub enum DriverKind {
     Bq27220,
     Tmp123,
     Mhz19b,
+    Ili9341,
 }
 
 @derive(std.Eq, std.Show)
@@ -21,6 +22,9 @@ pub struct DriverContract {
     pub blocking: bool,
     pub async: bool,
     pub requires_cs: bool,
+    pub requires_dc: bool,
+    pub optional_rst: bool,
+    pub has_size: bool,
 }
 
 pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
@@ -32,6 +36,9 @@ pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
         blocking: true,
         async: true,
         requires_cs: false,
+        requires_dc: false,
+        optional_rst: false,
+        has_size: false,
     },
     DriverContract {
         kind: DriverKind.Sht31,
@@ -41,6 +48,9 @@ pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
         blocking: true,
         async: false,
         requires_cs: false,
+        requires_dc: false,
+        optional_rst: false,
+        has_size: false,
     },
     DriverContract {
         kind: DriverKind.Ads1115,
@@ -50,6 +60,9 @@ pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
         blocking: true,
         async: true,
         requires_cs: false,
+        requires_dc: false,
+        optional_rst: false,
+        has_size: false,
     },
     DriverContract {
         kind: DriverKind.Bq27220,
@@ -59,6 +72,9 @@ pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
         blocking: false,
         async: true,
         requires_cs: false,
+        requires_dc: false,
+        optional_rst: false,
+        has_size: false,
     },
     DriverContract {
         kind: DriverKind.Tmp123,
@@ -68,6 +84,9 @@ pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
         blocking: true,
         async: true,
         requires_cs: true,
+        requires_dc: false,
+        optional_rst: false,
+        has_size: false,
     },
     DriverContract {
         kind: DriverKind.Mhz19b,
@@ -77,5 +96,20 @@ pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
         blocking: true,
         async: true,
         requires_cs: false,
+        requires_dc: false,
+        optional_rst: false,
+        has_size: false,
+    },
+    DriverContract {
+        kind: DriverKind.Ili9341,
+        tag: "ili9341",
+        bus: BusKind.Spi,
+        addresses: [],
+        blocking: true,
+        async: true,
+        requires_cs: true,
+        requires_dc: true,
+        optional_rst: true,
+        has_size: true,
     },
 ]

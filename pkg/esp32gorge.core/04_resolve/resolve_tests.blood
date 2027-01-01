@@ -350,6 +350,89 @@ test "resolves shared spi bus with chip-select pins and optional miso" {
     }
 }
 
+test "resolves ili9341 spi display with dc, rst, and size" {
+    let src = r#"# esp32gorge
+<project name="lcd" chip="esp32c3" runtime="blocking" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+# devices
+<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" width="320" height="240" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 2
+    let dev = ir.components[1].clone()
+    match dev {
+        Component.BusDevice(device) => {
+            assert device.kind == DriverKind.Ili9341
+            assert device.bus_id == "spi2"
+            assert device.cs == Option.Some(7u8)
+            assert device.dc == Option.Some(5u8)
+            assert device.rst == Option.Some(4u8)
+            assert device.width == Option.Some(320u16)
+            assert device.height == Option.Some(240u16)
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+test "ili9341 requires dc and defaults its size" {
+    let missing_dc = r#"# esp32gorge
+<project name="lcd" chip="esp32c3" runtime="blocking" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+# devices
+<ili9341 id="lcd" bus="$spi2" cs="gpio7" />
+# services
+"#
+    let outcome = resolve_source(missing_dc, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.MissingAttribute)
+
+    let no_rst = r#"# esp32gorge
+<project name="lcd" chip="esp32c3" runtime="blocking" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+# devices
+<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" />
+# services
+"#
+    let outcome2 = resolve_source(no_rst, SubstitutionMap.new())?
+    let ir2 = outcome2.0
+    let diags2 = outcome2.1
+    assert diags2.len() == 0
+    let dev = ir2.components[1].clone()
+    match dev {
+        Component.BusDevice(device) => {
+            assert device.rst == Option.None
+            assert device.width == Option.Some(240u16)
+            assert device.height == Option.Some(320u16)
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+test "rejects an out-of-range ili9341 size" {
+    let src = r#"# esp32gorge
+<project name="lcd" chip="esp32c3" runtime="blocking" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+# devices
+<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" width="500" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.InvalidValue)
+}
+
 test "resolves uart bus and rejects a second device" {
     let src = r#"# esp32gorge
 <project name="uart" chip="esp32c3" runtime="blocking" />

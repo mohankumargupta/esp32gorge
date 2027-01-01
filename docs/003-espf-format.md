@@ -385,6 +385,21 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
   generated station owns an `embassy-net` DHCP stack; `wait_connected().await`
   waits for link and an address, and `stack()` exposes the stack to services.
 
+### 2.10a SPI Displays (`# devices` `<ili9341>`)
+
+- `<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" width="240" height="320" />`
+  binds an ILI9341 TFT to an `<spi>` bus.
+- `id`, `bus`, `cs`, and `dc` are required. `rst` is optional: when absent the
+  driver uses the software reset command.
+- `width` and `height` are optional panel sizes (default `240` x `320`, max
+  `320` x `480`). The pin attributes are claimed exclusively like any other pin.
+- The device is exposed on `Context` as the field `ctx.<id>` with `init(&delay)`,
+  `set_window(x0, y0, x1, y1)`, `fill(color)`, `draw_pixel(x, y, color)`,
+  `width()`, and `height()`. Colors are 16-bit RGB565 values.
+- The driver is emitted as a raw module `src/drivers/ili9341.rs` that talks to
+  the bus directly. It supports both blocking and async runtimes, and both
+  exclusive and shared SPI buses, so it adds no driver crate.
+
 ### 2.10 Bus Drivers (`# devices`)
 
 Devices from [`data/drivers.toml`](../data/drivers.toml) are bound to a bus with

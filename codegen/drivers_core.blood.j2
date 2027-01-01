@@ -18,6 +18,9 @@ pub struct DriverContract {
     pub blocking: bool,
     pub async: bool,
     pub requires_cs: bool,
+    pub requires_dc: bool,
+    pub optional_rst: bool,
+    pub has_size: bool,
 }
 
 pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
@@ -31,6 +34,9 @@ pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
         blocking: {% if d.blocking %}true{% else %}false{% endif %},
         async: {% if d.async %}true{% else %}false{% endif %},
         requires_cs: {% if d.requires_cs %}true{% else %}false{% endif %},
+        requires_dc: {% if d.requires_dc %}true{% else %}false{% endif %},
+        optional_rst: {% if d.optional_rst %}true{% else %}false{% endif %},
+        has_size: {% if d.has_size %}true{% else %}false{% endif %},
     },
 {% endfor %}
 ]

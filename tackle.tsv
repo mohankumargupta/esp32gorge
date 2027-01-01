@@ -1,0 +1,9 @@
+order	category	scenario	gap_to_close	area	notes
+1	multi-channel analog ADC	2-axis joystick / RGB sensor	Split ADC unit ownership from AdcPin handles	04_resolve/family_adc.blood, emit_adc.blood	Local refactor; unlocks all ADC devices
+2	non-standard-bus GPIO	DS18B20 1-Wire	New device family across IR and emitter	ir.blood, resolve.blood, family_*.blood, lower.blood, emit_*.blood	Follow the ws2812 pattern
+3.1	SPI displays / radios	ST7789, SX1262	Wrap unshared SPI in SpiDevice	04_families/emit_buses.blood	Small change, large payoff
+3.2	SPI displays / radios	ST7789, SX1262	Add extra pins (dc/rst/irq) and device config to DriverContract	02_catalog/driver_catalog.blood, 03_ir/ir.blood	Design for reuse in step 5
+3.3	SPI displays / radios	ST7789	Add display component family with custom wrapper	04_families, emit_context.blood	Uses display-interface-spi + mipidsi
+3.4	SPI displays / radios	Large SPI transfers	Add DMA allocation and lowering	03_ir/board.blood, lower.blood, emit_platform.blood	Do last; many small displays work without DMA
+4	background Embassy tasks	MQTT, NTP, HTTP, radios	Add task spawn to ComponentEmission and emit_platform	03_lower/emission.blood, emit_platform.blood	Spawner is currently discarded
+5	multi-bus devices	ES8311 I2S audio codec	Multi-bus DriverContract, I2s block, streaming, tasks	driver_catalog.blood, chips.blood, emit_buses.blood	Last; reuses step 3.2 and step 4
