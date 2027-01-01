@@ -21,7 +21,10 @@ test:
 lint:
     blood lint
 
-verify: check lint test
+check-templates:
+    bash {{justfile_directory()}}/scripts/check-templates.sh {{justfile_directory()}}
+
+verify: check lint test check-templates
 
 pkg *ARGS:
     blood pkg {{ARGS}}

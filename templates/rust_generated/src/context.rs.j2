@@ -52,8 +52,10 @@ bq27220_async::Bq27220<{{ i2c_bus_type(d) }}>
 Tmp123<{{ tmp123_bus_type(d) }}>
 {% elif d.driver == "mhz19b" -%}
 Mhz19b
-{% else -%}
+{% elif d.driver == "tmp102" -%}
 tmp1x2::Tmp1x2<{{ i2c_bus_type(d) }}, tmp1x2::marker::mode::Continuous>
+{% else -%}
+{{ unsupported_driver(d.driver) }}
 {% endif -%}
 {% endmacro %}
 {% if devices | selectattr("driver", "eq", "tmp123") | length > 0 %}

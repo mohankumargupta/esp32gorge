@@ -1,8 +1,7 @@
 namespace esp32gorge.core
 
 // Stage 2: turn the syntax-only RawESP32Project into the backend-agnostic
-// SystemIR consumed by Stage 3. M1 only resolves the minimal example: a
-// <project> and <esp-generate> in # esp32gorge and empty hardware sections.
+// SystemIR consumed by Stage 3.
 
 @derive(Copy, std.Eq, std.Show)
 pub enum ResolveErrorKind {
@@ -314,12 +313,67 @@ fn parse_direction(text: str, at: SourcePos, tag: str) -> GpioDirection fails { 
     }
 }
 
+// Names the generated Rust code uses for local variables, helper modules, and
+// imports in the same scope as user ids. A user id must not shadow any of them.
+const GENERATED_LOCAL_NAMES: Vec<str> = [
+    "delay",
+    "new",
+    "config",
+    "peripherals",
+    "spawner",
+    "ctx",
+    "app",
+    "timg0",
+    "Input",
+    "InputConfig",
+    "Level",
+    "Output",
+    "OutputConfig",
+    "Spi",
+    "I2c",
+    "Uart",
+    "TimerGroup",
+    "CpuClock",
+    "Spawner",
+    "Context",
+    "Delay",
+    "Tmp123",
+    "Tmp123Bus",
+    "Mhz19b",
+    "Mhz19bError",
+]
+
 fn check_handle_name(name: str, at: SourcePos, tag: str) fails { ResolveError } {
-    if name == "delay" || name == "new" {
+    if GENERATED_LOCAL_NAMES.contains(name) || name.ends_with("_bus") {
         fail ResolveError {
             kind: ResolveErrorKind.InvalidValue,
             at: at,
-            detail: "id '${name}' on <${tag}> is reserved by generated Context",
+            detail: "id '${name}' on <${tag}> is reserved by generated Rust code",
+        }
+    }
+}
+
+fn check_pin_for_chip(chip: str, pin: u8, at: SourcePos, tag: str) fails { ResolveError } {
+    if chip_gpio_pins(chip) is .Some(pins) {
+        if !pins.contains(pin) {
+            fail ResolveError {
+                kind: ResolveErrorKind.InvalidValue,
+                at: at,
+                detail: "GPIO pin ${pin} on <${tag}> is not available on chip '${chip}'",
+            }
+        }
+    } else {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "GPIO pin ${pin} on <${tag}> cannot be validated: chip '${chip}' has no pin catalog",
+        }
+    }
+    if chip_reserved_pins(chip).contains(pin) {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: at,
+            detail: "GPIO pin ${pin} on <${tag}> is reserved for SPI flash on chip '${chip}'",
         }
     }
 }
@@ -328,12 +382,23 @@ fn claim_pin_attr(
     el: RawElement,
     attr_name: str,
     id: str,
+    chip: str,
     mut resources: Vec<ResourceDecl>,
     mut uses: Vec<ResourceUse>,
 ) -> u8 fails { ResolveError } {
     let gpio_text = required_attr(el, attr_name)?
     let pin = parse_gpio_pin(gpio_text, el.at, el.tag)?
+    check_pin_for_chip(chip, pin, el.at, el.tag)?
     let resource_id = ensure_resource(mut resources, move ResourceKind.Pin(pin))
+    for existing in uses {
+        if existing.resource_id == resource_id && existing.mode == OwnershipMode.Exclusive {
+            fail ResolveError {
+                kind: ResolveErrorKind.InvalidValue,
+                at: el.at,
+                detail: "GPIO pin ${pin} consumed exclusively by both '${existing.owner_id}' and '${id}'",
+            }
+        }
+    }
     uses.push(ResourceUse {
         resource_id: resource_id,
         owner_id: id.clone(),
@@ -345,10 +410,11 @@ fn claim_pin_attr(
 fn claim_pin(
     el: RawElement,
     id: str,
+    chip: str,
     mut resources: Vec<ResourceDecl>,
     mut uses: Vec<ResourceUse>,
 ) -> u8 fails { ResolveError } {
-    claim_pin_attr(el, "gpio", id, mut resources, mut uses)?
+    claim_pin_attr(el, "gpio", id, chip, mut resources, mut uses)?
 }
 
 fn optional_attr(el: RawElement, attr_name: str) -> Option<str> {
@@ -442,9 +508,10 @@ fn parse_spi_mode(text: str, at: SourcePos, tag: str) -> str fails { ResolveErro
 }
 
 // Bus ids name the hardware block: i2c0 -> I2C0, spi2 -> SPI2, uart1 -> UART1.
-fn bus_peripheral(tag: str, id: str, at: SourcePos) -> str fails { ResolveError } {
+fn bus_peripheral(tag: str, id: str, chip: str, at: SourcePos) -> str fails { ResolveError } {
     let valid = id.starts_with(tag) && id.len() > tag.len()
     let digits = ""
+    let instance: u64 = 0
     if valid {
         digits = id[tag.len()..id.len()].clone()
         let i: u64 = 0
@@ -452,6 +519,8 @@ fn bus_peripheral(tag: str, id: str, at: SourcePos) -> str fails { ResolveError 
             let b = digits.byte(i)
             if b < 0x30u8 || b > 0x39u8 {
                 valid = false
+            } else {
+                instance = instance * 10 + (b - 0x30u8).to_u64()
             }
             i = i + 1
         }
@@ -470,22 +539,56 @@ fn bus_peripheral(tag: str, id: str, at: SourcePos) -> str fails { ResolveError 
     } else {
         "UART"
     }
+    if chip_peripheral_count(chip, tag) is .Some(count) {
+        let limit = count.to_u64()
+        let available = if tag == "spi" {
+            // User-addressable SPI blocks start at SPI2 (SPI0/1 are flash).
+            instance >= 2 && instance < limit + 2
+        } else {
+            instance < limit
+        }
+        if !available {
+            fail ResolveError {
+                kind: ResolveErrorKind.InvalidValue,
+                at: at,
+                detail: "peripheral '${prefix}${digits}' is not available on chip '${chip}' (chip has ${count} ${tag} instance(s))",
+            }
+        }
+    }
     "${prefix}${digits}"
 }
 
 fn claim_peripheral(
-    id: str,
     peripheral: str,
     mut resources: Vec<ResourceDecl>,
+) {
+    let _ = ensure_resource(mut resources, ResourceKind.Peripheral(peripheral.clone()))
+}
+
+// A bus with zero devices still owns its silicon block, so the peripheral is
+// not left unclaimed in SystemIR.
+fn add_unused_bus_uses(
+    buses: Vec<BusDecl>,
+    devices: Vec<DeviceDecl>,
+    resources: Vec<ResourceDecl>,
     mut uses: Vec<ResourceUse>,
 ) {
-    let _ = id
-    let _ = uses
-    let _ = ensure_resource(mut resources, ResourceKind.Peripheral(peripheral.clone()))
+    for bus in buses {
+        if count_devices_on_list(devices, bus.id) == 0 {
+            if find_resource_id(resources, ResourceKind.Peripheral(bus.peripheral)) is .Some(resource_id) {
+                uses.push(ResourceUse {
+                    resource_id: resource_id,
+                    owner_id: bus.id.clone(),
+                    mode: OwnershipMode.Exclusive,
+                })
+            }
+        }
+    }
 }
 
 fn resolve_i2c(
     el: RawElement,
+    chip: str,
     mut resources: Vec<ResourceDecl>,
     mut uses: Vec<ResourceUse>,
     mut buses: Vec<BusDecl>,
@@ -493,11 +596,11 @@ fn resolve_i2c(
     check_attributes(el, ["id", "sda", "scl", "frequency"])?
     let id = required_attr(el, "id")?
     check_handle_name(id, el.at, el.tag)?
-    let peripheral = bus_peripheral(el.tag, id, el.at)?
+    let peripheral = bus_peripheral(el.tag, id, chip, el.at)?
     let frequency = parse_frequency(required_attr(el, "frequency")?, el.at, el.tag)?
-    let sda = claim_pin_attr(el, "sda", id, mut resources, mut uses)?
-    let scl = claim_pin_attr(el, "scl", id, mut resources, mut uses)?
-    claim_peripheral(id, peripheral, mut resources, mut uses)
+    let sda = claim_pin_attr(el, "sda", id, chip, mut resources, mut uses)?
+    let scl = claim_pin_attr(el, "scl", id, chip, mut resources, mut uses)?
+    claim_peripheral(peripheral, mut resources)
     buses.push(BusDecl {
         id: id,
         kind: BusKind.I2c,
@@ -513,6 +616,7 @@ fn resolve_i2c(
 
 fn resolve_spi(
     el: RawElement,
+    chip: str,
     mut resources: Vec<ResourceDecl>,
     mut uses: Vec<ResourceUse>,
     mut buses: Vec<BusDecl>,
@@ -520,18 +624,28 @@ fn resolve_spi(
     check_attributes(el, ["id", "sclk", "mosi", "miso", "mode", "frequency"])?
     let id = required_attr(el, "id")?
     check_handle_name(id, el.at, el.tag)?
-    let peripheral = bus_peripheral(el.tag, id, el.at)?
+    let peripheral = bus_peripheral(el.tag, id, chip, el.at)?
     let frequency = parse_frequency(required_attr(el, "frequency")?, el.at, el.tag)?
     let mode = parse_spi_mode(required_attr(el, "mode")?, el.at, el.tag)?
-    let sclk = claim_pin_attr(el, "sclk", id, mut resources, mut uses)?
-    let mosi = claim_pin_attr(el, "mosi", id, mut resources, mut uses)?
+    let sclk = claim_pin_attr(el, "sclk", id, chip, mut resources, mut uses)?
+    let mosi = claim_pin_attr(el, "mosi", id, chip, mut resources, mut uses)?
     let pins: Vec<BusPin> = [
         BusPin { role: "sclk", pin: sclk },
         BusPin { role: "mosi", pin: mosi },
     ]
     if optional_attr(el, "miso") is .Some(miso_text) {
         let miso = parse_gpio_pin(miso_text, el.at, el.tag)?
+        check_pin_for_chip(chip, miso, el.at, el.tag)?
         let resource_id = ensure_resource(mut resources, ResourceKind.Pin(miso))
+        for existing in uses {
+            if existing.resource_id == resource_id && existing.mode == OwnershipMode.Exclusive {
+                fail ResolveError {
+                    kind: ResolveErrorKind.InvalidValue,
+                    at: el.at,
+                    detail: "GPIO pin ${miso} consumed exclusively by both '${existing.owner_id}' and '${id}'",
+                }
+            }
+        }
         uses.push(ResourceUse {
             resource_id: resource_id,
             owner_id: id.clone(),
@@ -539,7 +653,7 @@ fn resolve_spi(
         })
         pins.push(BusPin { role: "miso", pin: miso })
     }
-    claim_peripheral(id, peripheral, mut resources, mut uses)
+    claim_peripheral(peripheral, mut resources)
     buses.push(BusDecl {
         id: id,
         kind: BusKind.Spi,
@@ -552,6 +666,7 @@ fn resolve_spi(
 
 fn resolve_uart(
     el: RawElement,
+    chip: str,
     mut resources: Vec<ResourceDecl>,
     mut uses: Vec<ResourceUse>,
     mut buses: Vec<BusDecl>,
@@ -559,11 +674,11 @@ fn resolve_uart(
     check_attributes(el, ["id", "tx", "rx", "baud_rate"])?
     let id = required_attr(el, "id")?
     check_handle_name(id, el.at, el.tag)?
-    let peripheral = bus_peripheral(el.tag, id, el.at)?
+    let peripheral = bus_peripheral(el.tag, id, chip, el.at)?
     let baud_rate = parse_baud_rate(required_attr(el, "baud_rate")?, el.at, el.tag)?
-    let tx = claim_pin_attr(el, "tx", id, mut resources, mut uses)?
-    let rx = claim_pin_attr(el, "rx", id, mut resources, mut uses)?
-    claim_peripheral(id, peripheral, mut resources, mut uses)
+    let tx = claim_pin_attr(el, "tx", id, chip, mut resources, mut uses)?
+    let rx = claim_pin_attr(el, "rx", id, chip, mut resources, mut uses)?
+    claim_peripheral(peripheral, mut resources)
     buses.push(BusDecl {
         id: id,
         kind: BusKind.Uart,
@@ -581,6 +696,7 @@ fn resolve_uart(
 // owned pin directly on Context.
 fn resolve_raw_gpio(
     el: RawElement,
+    chip: str,
     mut resources: Vec<ResourceDecl>,
     mut uses: Vec<ResourceUse>,
     mut handles: Vec<AppHandle>,
@@ -590,7 +706,7 @@ fn resolve_raw_gpio(
     check_handle_name(id, el.at, el.tag)?
     let direction_text = required_attr(el, "direction")?
     let direction = parse_direction(direction_text, el.at, el.tag)?
-    let pin = claim_pin(el, id, mut resources, mut uses)?
+    let pin = claim_pin(el, id, chip, mut resources, mut uses)?
     handles.push(AppHandle {
         name: id,
         kind: AppHandleKind.RawPin,
@@ -601,6 +717,7 @@ fn resolve_raw_gpio(
 
 fn resolve_device(
     el: RawElement,
+    chip: str,
     handle_kind: AppHandleKind,
     required: GpioDirection,
     mut resources: Vec<ResourceDecl>,
@@ -610,7 +727,7 @@ fn resolve_device(
     check_attributes(el, ["id", "gpio"])?
     let id = required_attr(el, "id")?
     check_handle_name(id, el.at, el.tag)?
-    let pin = claim_pin(el, id, mut resources, mut uses)?
+    let pin = claim_pin(el, id, chip, mut resources, mut uses)?
     handles.push(AppHandle {
         name: id,
         kind: handle_kind,
@@ -657,6 +774,7 @@ fn find_resource_id(resources: Vec<ResourceDecl>, kind: ResourceKind) -> Option<
 fn resolve_bus_device(
     el: RawElement,
     execution: ExecutionModel,
+    chip: str,
     buses: Vec<BusDecl>,
     mut resources: Vec<ResourceDecl>,
     mut uses: Vec<ResourceUse>,
@@ -727,7 +845,7 @@ fn resolve_bus_device(
     let address: Option<u64> = Option.None
     let cs: Option<u8> = Option.None
     if spec.bus == "spi" {
-        let cs_pin = claim_pin_attr(el, "cs", id, mut resources, mut uses)?
+        let cs_pin = claim_pin_attr(el, "cs", id, chip, mut resources, mut uses)?
         cs = Option.Some(cs_pin)
     } else if spec.bus == "i2c" {
         let address_text = required_attr(el, "address")?
@@ -872,7 +990,7 @@ fn reject_elements(section_name: str, section: RawSection) fails { ResolveError 
         fail ResolveError {
             kind: ResolveErrorKind.UnsupportedContent,
             at: section.elements[0].at,
-            detail: "elements in '#${section_name}' are not resolved in M1 (minimal example only)",
+            detail: "elements in '#${section_name}' are not supported yet",
         }
     }
 }
@@ -1015,6 +1133,7 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
     let has_project = false
     let has_console = false
     let has_esp_generate = false
+    let esp_generate_at = raw.sections[header_idx].at
 
     let i: u64 = 0
     while i < raw.sections[header_idx].elements.len() {
@@ -1076,6 +1195,7 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
             esp_generate_profile = canonical_profile
             esp_generate_options = found_options
             has_esp_generate = true
+            esp_generate_at = el.at
         } else if el.tag == "console" {
             if has_console {
                 fail ResolveError {
@@ -1124,7 +1244,7 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
         let profile_runtime = if profile_model == ExecutionModel.Blocking { "blocking" } else { "async" }
         fail ResolveError {
             kind: ResolveErrorKind.InvalidValue,
-            at: raw.sections[header_idx].at,
+            at: esp_generate_at,
             detail: "runtime '${runtime_name}' does not match esp-generate profile '${esp_generate_profile}' (execution '${profile_runtime}')",
         }
     }
@@ -1151,11 +1271,11 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
                 detail: "<gpio> is not allowed in # peripherals; declare pins on devices in # devices with gpio=\"gpioN\" (e.g. gpio=\"gpio4\")",
             }
         } else if el.tag == "i2c" {
-            resolve_i2c(el, mut resources, mut uses, mut buses)?
+            resolve_i2c(el, chip.name, mut resources, mut uses, mut buses)?
         } else if el.tag == "spi" {
-            resolve_spi(el, mut resources, mut uses, mut buses)?
+            resolve_spi(el, chip.name, mut resources, mut uses, mut buses)?
         } else if el.tag == "uart" {
-            resolve_uart(el, mut resources, mut uses, mut buses)?
+            resolve_uart(el, chip.name, mut resources, mut uses, mut buses)?
         } else {
             fail ResolveError {
                 kind: ResolveErrorKind.UnknownElement,
@@ -1172,6 +1292,7 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
         if el.tag == "led" {
             resolve_device(
                 el,
+                chip.name,
                 AppHandleKind.Led,
                 GpioDirection.Output,
                 mut resources,
@@ -1181,6 +1302,7 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
         } else if el.tag == "button" {
             resolve_device(
                 el,
+                chip.name,
                 AppHandleKind.Button,
                 GpioDirection.Input,
                 mut resources,
@@ -1188,9 +1310,9 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
                 mut handles,
             )?
         } else if el.tag == "gpio" {
-            resolve_raw_gpio(el, mut resources, mut uses, mut handles)?
+            resolve_raw_gpio(el, chip.name, mut resources, mut uses, mut handles)?
         } else if driver_exists(el.tag) {
-            resolve_bus_device(el, execution, buses, mut resources, mut uses, mut devices)?
+            resolve_bus_device(el, execution, chip.name, buses, mut resources, mut uses, mut devices)?
         } else {
             fail ResolveError {
                 kind: ResolveErrorKind.UnknownElement,
@@ -1202,6 +1324,7 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
     }
 
     add_device_bus_uses(devices, buses, resources, mut uses)
+    add_unused_bus_uses(buses, devices, resources, mut uses)
 
     let ir = SystemIR {
         name: project_name,
@@ -1229,7 +1352,7 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
     } catch {
         IrError { detail, .. } => fail ResolveError {
             kind: ResolveErrorKind.InvalidValue,
-            at: raw.sections[header_idx].at,
+            at: esp_generate_at,
             detail: detail,
         },
     }

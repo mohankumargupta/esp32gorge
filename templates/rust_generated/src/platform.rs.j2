@@ -66,6 +66,8 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     .with_tx(peripherals.GPIO{{ bus.pins.tx }})
     .with_rx(peripherals.GPIO{{ bus.pins.rx }})
     .into_async();
+{% else %}
+{{ unsupported_bus_kind(bus.kind) }}
 {% endif %}
 {% endfor %}
 {% for d in devices %}
@@ -106,11 +108,13 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
         {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
         {{ d.address }},
     );
-{% else %}
+{% elif d.driver == "tmp102" %}
     let {{ d.name }} = tmp1x2::Tmp1x2::new(
         {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
         {% if d.address == 72 %}tmp1x2::SlaveAddr::Default{% elif d.address == 73 %}tmp1x2::SlaveAddr::Alternative(false, true){% elif d.address == 74 %}tmp1x2::SlaveAddr::Alternative(true, false){% else %}tmp1x2::SlaveAddr::Alternative(true, true){% endif %},
     );
+{% else %}
+{{ unsupported_driver(d.driver) }}
 {% endif %}
 {% endfor %}
 {% if gpio_handles | length > 0 %}
@@ -187,6 +191,8 @@ pub(crate) fn run() -> ! {
     .unwrap()
     .with_tx(peripherals.GPIO{{ bus.pins.tx }})
     .with_rx(peripherals.GPIO{{ bus.pins.rx }});
+{% else %}
+{{ unsupported_bus_kind(bus.kind) }}
 {% endif %}
 {% endfor %}
 {% for d in devices %}
@@ -228,11 +234,13 @@ pub(crate) fn run() -> ! {
         {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
         {{ d.address }},
     );
-{% else %}
+{% elif d.driver == "tmp102" %}
     let {{ d.name }} = tmp1x2::Tmp1x2::new(
         {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
         {% if d.address == 72 %}tmp1x2::SlaveAddr::Default{% elif d.address == 73 %}tmp1x2::SlaveAddr::Alternative(false, true){% elif d.address == 74 %}tmp1x2::SlaveAddr::Alternative(true, false){% else %}tmp1x2::SlaveAddr::Alternative(true, true){% endif %},
     );
+{% else %}
+{{ unsupported_driver(d.driver) }}
 {% endif %}
 {% endfor %}
 {% if gpio_handles | length > 0 %}

@@ -1,0 +1,20 @@
+{
+  "crate_name": "unknown_driver",
+  "runtime": "blocking",
+  "console_output": "usb-serial-jtag",
+  "gpio_handles": [],
+  "buses": [
+    {
+      "name": "i2c0",
+      "kind": "i2c",
+      "peripheral": "I2C0",
+      "rate": 400000,
+      "mode": "",
+      "shared": false,
+      "pins": { "sda": 6, "scl": 7 }
+    }
+  ],
+  "devices": [
+    { "name": "mystery", "driver": "not_a_driver", "bus": "i2c0", "peripheral": "I2C0", "address": 72, "cs": 0, "shared": false }
+  ]
+}

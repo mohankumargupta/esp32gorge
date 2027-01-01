@@ -295,7 +295,8 @@ These rules are enforced in Stage 2 for every section, and each has a test in
   chip. `pin="N"` is rejected as an `UnknownAttribute`.
 - **GPIO names are checked against the chip catalog.** `gpioN` must exist on
   the target chip (see `data/chips.toml`, `esp32c3` and `esp32c6` today), or
-  Stage 2 fails with the pin number and chip name.
+  Stage 2 fails with the pin number and chip name. Pins reserved for integrated
+  SPI flash are rejected too.
 - Pins are linear singletons: claiming the same `gpioN` twice fails Stage 2
   with both owner IDs in the diagnostic.
 
@@ -308,6 +309,9 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`, `
 - `<uart id="uart1" tx="gpio20" rx="gpio21" baud_rate="9600" />` — `id`, `tx`, `rx`, and `baud_rate` are required.
 - Frequencies accept `Hz`, `kHz`, or `MHz` suffixes. Pin attributes follow the same `gpioN` rules.
 - Two buses cannot claim the same pin or the same hardware peripheral block.
+- A bus instance must exist on the target chip. For example, `i2c1` on
+  `esp32c3` fails Stage 2 because that chip has only one I2C block.
+- A bus with zero devices still owns its peripheral block exclusively.
 - A bus with one device is owned exclusively; a bus with two or more devices is shared. The backend lowers shared I2C buses to `embedded-hal-bus` (`RefCellDevice`) for blocking or `embassy-embedded-hal` (`Mutex` + `I2cDevice`) for async. Shared SPI buses use the same wrappers with `RefCellDevice` or `SpiDevice` and a chip-select pin per device. A UART bus holds only one device; a second device on the same UART fails Stage 2.
 
 #### Manifest-backed drivers *(in `# devices`)*

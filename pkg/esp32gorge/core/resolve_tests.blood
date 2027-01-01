@@ -1443,3 +1443,140 @@ test "rejects ids that cannot become Rust context handles" {
     }
     assert keyword_kind == ResolveErrorKind.InvalidValue
 }
+
+test "enforces chip pin and peripheral catalog checks at element positions" {
+    let reserved = r#"# esp32gorge
+  <project name="panel" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+  <led id="status" gpio="gpio11" />
+# services
+"#
+    let raw_reserved = parse(reserved)?
+    let reserved_result = try {
+        let _ = resolve(raw_reserved)?
+        ResolveError { kind: ResolveErrorKind.UnknownElement, at: SourcePos { line: 1, column: 1 }, detail: "" }
+    } catch {
+        ResolveError { kind, at, detail } => ResolveError { kind: kind, at: at, detail: detail },
+    }
+    assert reserved_result.kind == ResolveErrorKind.InvalidValue
+    assert reserved_result.detail.contains("GPIO pin 11")
+    assert reserved_result.detail.contains("reserved")
+    assert reserved_result.at.line == 6
+
+    let peripheral = r#"# esp32gorge
+  <project name="buses" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <i2c id="i2c1" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+# services
+"#
+    let raw_peripheral = parse(peripheral)?
+    let peripheral_result = try {
+        let _ = resolve(raw_peripheral)?
+        ResolveError { kind: ResolveErrorKind.UnknownElement, at: SourcePos { line: 1, column: 1 }, detail: "" }
+    } catch {
+        ResolveError { kind, at, detail } => ResolveError { kind: kind, at: at, detail: detail },
+    }
+    assert peripheral_result.kind == ResolveErrorKind.InvalidValue
+    assert peripheral_result.detail.contains("I2C1")
+    assert peripheral_result.detail.contains("esp32c3")
+    assert peripheral_result.at.line == 5
+}
+
+test "a bus with no devices still owns its peripheral resource" {
+    let src = r#"# esp32gorge
+  <project name="buses" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+# services
+"#
+    let raw = parse(src)?
+    let ir = resolve(raw)?
+    assert ir.uses == [
+        ResourceUse {
+            resource_id: ResourceId { value: 1 },
+            owner_id: "i2c0",
+            mode: OwnershipMode.Exclusive,
+        },
+        ResourceUse {
+            resource_id: ResourceId { value: 2 },
+            owner_id: "i2c0",
+            mode: OwnershipMode.Exclusive,
+        },
+        ResourceUse {
+            resource_id: ResourceId { value: 3 },
+            owner_id: "i2c0",
+            mode: OwnershipMode.Exclusive,
+        },
+    ]
+    assert ir.resources[2] == ResourceDecl {
+        id: ResourceId { value: 3 },
+        kind: ResourceKind.Peripheral("I2C0"),
+    }
+}
+
+test "reports pin conflicts at the conflicting element line" {
+    let src = r#"# esp32gorge
+  <project name="blink" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+  <led id="first" gpio="gpio4" />
+  <button id="second" gpio="gpio4" />
+# services
+"#
+    let raw = parse(src)?
+    let result = try {
+        let _ = resolve(raw)?
+        ResolveError { kind: ResolveErrorKind.UnknownElement, at: SourcePos { line: 1, column: 1 }, detail: "" }
+    } catch {
+        ResolveError { kind, at, detail } => ResolveError { kind: kind, at: at, detail: detail },
+    }
+    assert result.kind == ResolveErrorKind.InvalidValue
+    assert result.detail.contains("GPIO pin 4")
+    assert result.detail.contains("first")
+    assert result.detail.contains("second")
+    assert result.at.line == 7
+}
+
+test "rejects ids that collide with generated rust names" {
+    let reserved = r#"# esp32gorge
+  <project name="panel" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+# devices
+  <led id="peripherals" gpio="gpio4" />
+# services
+"#
+    let raw_reserved = parse(reserved)?
+    let reserved_kind = try {
+        let _ = resolve(raw_reserved)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert reserved_kind == ResolveErrorKind.InvalidValue
+
+    let suffixed = r#"# esp32gorge
+  <project name="panel" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+  <led id="i2c0_bus" gpio="gpio4" />
+# services
+"#
+    let raw_suffixed = parse(suffixed)?
+    let suffixed_kind = try {
+        let _ = resolve(raw_suffixed)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert suffixed_kind == ResolveErrorKind.InvalidValue
+}
