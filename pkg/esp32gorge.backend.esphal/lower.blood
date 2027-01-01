@@ -32,6 +32,7 @@ fn find_bus_node(
             esp32gorge.core.Component.PwmTimer(_) => {}
             esp32gorge.core.Component.PwmChannel(_) => {}
             esp32gorge.core.Component.AdcChannel(_) => {}
+            esp32gorge.core.Component.Ws2812(_) => {}
             esp32gorge.core.Component.Wifi(_) => {}
         }
         i = i + 1
@@ -60,11 +61,61 @@ fn find_timer_node(
             esp32gorge.core.Component.BusDevice(_) => {}
             esp32gorge.core.Component.PwmChannel(_) => {}
             esp32gorge.core.Component.AdcChannel(_) => {}
+            esp32gorge.core.Component.Ws2812(_) => {}
             esp32gorge.core.Component.Wifi(_) => {}
         }
         i = i + 1
     }
     Option.None
+}
+
+fn find_ws2812_first_node(
+    ir: esp32gorge.core.SystemIR,
+    nodes: Vec<u32>,
+) -> Option<u32> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            esp32gorge.core.Component.Ws2812(strip) => {
+                if strip.channel == 0u8 {
+                    return Option.Some(nodes[i])
+                }
+            }
+            esp32gorge.core.Component.Gpio(_) => {}
+            esp32gorge.core.Component.I2cBus(_) => {}
+            esp32gorge.core.Component.SpiBus(_) => {}
+            esp32gorge.core.Component.UartBus(_) => {}
+            esp32gorge.core.Component.BusDevice(_) => {}
+            esp32gorge.core.Component.PwmTimer(_) => {}
+            esp32gorge.core.Component.PwmChannel(_) => {}
+            esp32gorge.core.Component.AdcChannel(_) => {}
+            esp32gorge.core.Component.Wifi(_) => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+fn has_ws2812_channels(ir: esp32gorge.core.SystemIR) -> bool {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            esp32gorge.core.Component.Ws2812(_) => { return true }
+            esp32gorge.core.Component.Gpio(_) => {}
+            esp32gorge.core.Component.I2cBus(_) => {}
+            esp32gorge.core.Component.SpiBus(_) => {}
+            esp32gorge.core.Component.UartBus(_) => {}
+            esp32gorge.core.Component.BusDevice(_) => {}
+            esp32gorge.core.Component.PwmTimer(_) => {}
+            esp32gorge.core.Component.PwmChannel(_) => {}
+            esp32gorge.core.Component.AdcChannel(_) => {}
+            esp32gorge.core.Component.Wifi(_) => {}
+        }
+        i = i + 1
+    }
+    false
 }
 
 fn has_adc_channels(ir: esp32gorge.core.SystemIR) -> bool {
@@ -80,6 +131,7 @@ fn has_adc_channels(ir: esp32gorge.core.SystemIR) -> bool {
             esp32gorge.core.Component.BusDevice(_) => {}
             esp32gorge.core.Component.PwmTimer(_) => {}
             esp32gorge.core.Component.PwmChannel(_) => {}
+            esp32gorge.core.Component.Ws2812(_) => {}
             esp32gorge.core.Component.Wifi(_) => {}
         }
         i = i + 1
@@ -186,6 +238,21 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
             }
+            esp32gorge.core.Component.Ws2812(strip) => {
+                let id = strip.id.clone()
+                let channel = strip.channel
+                let emission = emit_ws2812_channel(strip, runtime)
+                emissions.push(emission)
+                let node = dag.add_node(InitStage.DeviceOrChannel, id)
+                dag.add_edge(anchor, node)
+                if channel != 0u8 {
+                    let maybe_first = find_ws2812_first_node(ir, comp_nodes)
+                    if maybe_first is .Some(first_node) {
+                        dag.add_edge(first_node, node)
+                    }
+                }
+                comp_nodes.push(node)
+            }
             esp32gorge.core.Component.Wifi(wifi) => {
                 let id = wifi.id.clone()
                 let emission = emit_wifi_component(wifi, ir.policy.chip)
@@ -249,7 +316,11 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
     }
 
     let artifacts: Vec<esp32gorge.core.Artifact> = []
-    let has_drivers = extra_files.len() > 0
+    let has_ws2812 = has_ws2812_channels(ir)
+    if has_ws2812 {
+        push_unique(mut driver_modules, "ws2812")
+    }
+    let has_drivers = extra_files.len() > 0 || has_ws2812
     let has_adc = has_adc_channels(ir)
     artifacts.push(esp32gorge.core.Artifact.new("Cargo.toml", emit_cargo_toml(ir.policy, deps)))
     artifacts.push(esp32gorge.core.Artifact.new(".cargo/config.toml", emit_cargo_config(hal_target)))
@@ -270,6 +341,9 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             mod_rs.push("pub mod ${name};\n")
         }
         artifacts.push(esp32gorge.core.Artifact.new("src/drivers/mod.rs", mod_rs))
+    }
+    if has_ws2812 {
+        artifacts.push(esp32gorge.core.Artifact.new("src/drivers/ws2812.rs", emit_ws2812_module(ir, runtime)))
     }
     if has_adc {
         artifacts.push(esp32gorge.core.Artifact.new("src/adc.rs", emit_adc_module(ir, runtime)))

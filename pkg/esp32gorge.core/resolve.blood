@@ -65,6 +65,7 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
     resolve_pwm(project, subs, mut board, mut ir)
     resolve_wifi(project, subs, mut ir)
     resolve_adc(project, subs, mut board, mut ir)
+    resolve_ws2812(project, subs, mut board, mut ir)
     resolve_devices(project, subs, mut board, mut ir)
     ir
 }

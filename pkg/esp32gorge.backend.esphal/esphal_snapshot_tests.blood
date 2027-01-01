@@ -788,3 +788,70 @@ test "wifi snapshot emits heap, radio bring-up, and Cargo deps" {
     assert cargo.contains("esp-radio = { version = \"1.0.0-rc.0\", features = [\"esp32c3\", \"wifi\", \"esp-alloc\", \"unstable\"] }")
     assert cargo.contains("esp-rtos = { version = \"0.5.0\", features = [\"embassy\", \"esp32c3\", \"log-04\", \"esp-radio\", \"esp-alloc\"] }")
 }
+
+const WS2812_SRC: str = r#"# esp32gorge
+<project name="ws2812" chip="esp32c3" runtime="blocking" />
+<esp-generate profile="minimal" />
+<console output="uart" />
+# peripherals
+# devices
+<ws2812 id="strip" gpio="gpio8" length="8" />
+# services
+"#
+
+const WS2812_ASYNC_SRC: str = r#"# esp32gorge
+<project name="ws2812_async" chip="esp32c3" runtime="async" />
+<esp-generate profile="async" />
+<console output="uart" />
+# peripherals
+# devices
+<ws2812 id="strip" gpio="gpio8" length="8" />
+# services
+"#
+
+test "ws2812 blocking snapshot emits rmt channel and driver module" {
+    let artifacts = lower(resolve_src(WS2812_SRC)?)?
+    assert generated(artifacts, "src/platform.rs") == r##"use esp_hal::clock::CpuClock;
+
+use crate::{app, Context};
+#[allow(unused_imports)]
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+#[allow(non_upper_case_globals)]
+static __gorge_rmt_cell: static_cell::StaticCell<esp_hal::rmt::Rmt<'static>> = static_cell::StaticCell::new();
+
+pub(crate) fn run() -> ! {
+    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
+    let peripherals = esp_hal::init(config);
+
+    esp_log::init_uart!(peripherals);
+    let __gorge_rmt = __gorge_rmt_cell.init(esp_hal::rmt::Rmt::new(peripherals.RMT, esp_hal::rmt::RmtConfig::default()).unwrap());
+    let __gorge_strip_tx = __gorge_rmt.tx_channel(peripherals.RMT_CH0, esp_hal::rmt::TxConfig::default().with_tick_rate(esp_hal::time::Rate::from_mhz(10))).unwrap().with_pin(peripherals.GPIO8);
+    let __gorge_strip = crate::drivers::ws2812::Ws2812_strip::new(__gorge_strip_tx);
+
+    let __gorge_ctx = Context::new(__gorge_strip);
+    app::run(__gorge_ctx)
+}
+"##
+    assert generated(artifacts, "src/context.rs").contains("strip: crate::drivers::ws2812::Ws2812_strip")
+    assert generated(artifacts, "src/drivers/mod.rs") == "pub mod ws2812;\n"
+    assert generated(artifacts, "src/lib.rs").contains("pub mod drivers;")
+    let driver = generated(artifacts, "src/drivers/ws2812.rs")
+    assert driver.contains("pub struct Ws2812_strip")
+    assert driver.contains("tx: esp_hal::rmt::TxChannel<'static, esp_hal::Blocking>")
+    assert driver.contains("pixels: [(u8, u8, u8); 8]")
+    assert driver.contains("pub fn set_pixel(&mut self, index: usize, red: u8, green: u8, blue: u8)")
+    assert driver.contains("let mut frame = [esp_hal::rmt::PulseCode::default(); 193];")
+    assert driver.contains("self.tx.transmit(&frame[..index])")
+    assert generated(artifacts, "Cargo.toml").contains("static_cell = \"2.1.1\"")
+}
+
+test "ws2812 async snapshot emits async rmt channel and transmit" {
+    let artifacts = lower(resolve_src(WS2812_ASYNC_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("static __gorge_rmt_cell: static_cell::StaticCell<esp_hal::rmt::Rmt<'static, esp_hal::Async>> = static_cell::StaticCell::new();")
+    assert platform.contains("Rmt::new(peripherals.RMT, esp_hal::rmt::RmtConfig::default()).unwrap().into_async()")
+    assert platform.contains("__gorge_rmt.async_tx_channel(peripherals.RMT_CH0")
+    let driver = generated(artifacts, "src/drivers/ws2812.rs")
+    assert driver.contains("pub async fn show(&mut self) -> Result<(), esp_hal::rmt::TxError>")
+    assert driver.contains("self.tx.transmit_async(&frame[..index]).await")
+}

@@ -33,6 +33,10 @@ pub linear struct ChannelToken {
     channel: u8,
 }
 
+pub linear struct RmtChannelToken {
+    channel: u8,
+}
+
 @derive(Copy, std.Eq, std.Show)
 pub struct BusRef {
     pub kind: BlockKind,
@@ -51,6 +55,7 @@ pub struct ChipBoard {
     pub used_blocks: u64,
     pub used_dma: u64,
     pub used_channels: u64,
+    pub used_rmt_channels: u64,
 }
 
 pub fn ChipBoard.new(chip: str) -> Option<ChipBoard> {
@@ -63,6 +68,7 @@ pub fn ChipBoard.new(chip: str) -> Option<ChipBoard> {
             used_blocks: 0u64,
             used_dma: 0u64,
             used_channels: 0u64,
+            used_rmt_channels: 0u64,
         })
     }
     Option.None
@@ -82,6 +88,28 @@ pub fn ChipBoard.adc_pin(board: ChipBoard, pin: u8) -> Option<(AdcUnit, u8)> {
 
 pub fn ChipBoard.ledc_channel_count(board: ChipBoard) -> u8 {
     board.capabilities.ledc_channels
+}
+
+pub fn ChipBoard.rmt_channel_count(board: ChipBoard) -> u8 {
+    board.capabilities.rmt_channels
+}
+
+pub fn ChipBoard.claim_rmt_channel(mut board: ChipBoard, span: SpanId) -> Option<RmtChannelToken> needs { Ledger } {
+    let channel: u8 = 0
+    while channel < board.capabilities.rmt_channels {
+        let mask = 1u64 << channel.to_u64()
+        if (board.used_rmt_channels & mask) == 0u64 {
+            board.used_rmt_channels = board.used_rmt_channels | mask
+            return Option.Some(RmtChannelToken { channel: channel })
+        }
+        channel = channel + 1
+    }
+    Ledger.emit_error(
+        span,
+        ResolveErrorKind.ChannelExhausted,
+        "all RMT transmit channels are claimed on ${board.chip}",
+    )
+    Option.None
 }
 
 fn pin_caps_for(board: ChipBoard, pin: u8) -> Option<PinCaps> {
@@ -327,5 +355,10 @@ pub fn LedcTimerToken.take(move token: LedcTimerToken) -> u8 {
 
 pub fn ChannelToken.take(move token: ChannelToken) -> u8 {
     let ChannelToken { channel: value } = move token
+    value
+}
+
+pub fn RmtChannelToken.take(move token: RmtChannelToken) -> u8 {
+    let RmtChannelToken { channel: value } = move token
     value
 }

@@ -1,0 +1,19 @@
+====================
+WS2812 RMT EXAMPLE
+====================
+
+# esp32gorge
+  <project name="ws2812"
+           chip="esp32c3"
+           runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="uart" />
+
+# peripherals
+
+# devices
+  <ws2812 id="strip"
+          gpio="gpio8"
+          length="8" />
+
+# services

@@ -47,6 +47,7 @@ pub struct ChipCapabilities {
     pub peripheral_blocks: Vec<PeripheralBlock>,
     pub ledc_timers: u8,
     pub ledc_channels: u8,
+    pub rmt_channels: u8,
 }
 
 pub const CHIPS: Vec<str> = [
@@ -315,6 +316,7 @@ const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
         ],
         ledc_timers: 4,
         ledc_channels: 6,
+        rmt_channels: 2,
     },
     ChipCapabilities {
         name: "esp32c6",
@@ -643,5 +645,6 @@ const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
         ],
         ledc_timers: 4,
         ledc_channels: 6,
+        rmt_channels: 2,
     },
 ]

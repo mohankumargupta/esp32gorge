@@ -43,6 +43,7 @@ test "generates concrete peripheral blocks and LEDC counts" {
     let caps = chip_capabilities("esp32c3").get()?
     assert caps.ledc_timers == 4u8
     assert caps.ledc_channels == 6u8
+    assert caps.rmt_channels == 2u8
 
     let ids = chip_peripheral_ids("esp32c3")
     assert ids.len() == 8

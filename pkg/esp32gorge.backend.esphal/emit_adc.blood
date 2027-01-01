@@ -68,6 +68,7 @@ pub fn emit_adc_module(
             esp32gorge.core.Component.BusDevice(_) => {}
             esp32gorge.core.Component.PwmTimer(_) => {}
             esp32gorge.core.Component.PwmChannel(_) => {}
+            esp32gorge.core.Component.Ws2812(_) => {}
             esp32gorge.core.Component.Wifi(_) => {}
         }
         i = i + 1

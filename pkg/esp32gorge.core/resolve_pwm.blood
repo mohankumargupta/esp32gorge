@@ -163,6 +163,7 @@ fn find_timer_node(ir: SystemIR, id: str) -> Option<NodeId> {
             Component.BusDevice(_) => {}
             Component.PwmChannel(_) => {}
             Component.AdcChannel(_) => {}
+            Component.Ws2812(_) => {}
             Component.Wifi(_) => {}
         }
         i = i + 1

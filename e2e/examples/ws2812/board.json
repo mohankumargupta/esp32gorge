@@ -1,0 +1,8 @@
+{
+  "parts": {
+    "strip": {
+      "module": "../../parts/ws2812.wasm",
+      "pins": { "DIN": 8 }
+    }
+  }
+}

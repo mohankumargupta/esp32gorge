@@ -1,0 +1,96 @@
+namespace esp32gorge.backend.esphal
+
+// WS2812 addressable LED strip emitter over the RMT TX peripheral. One
+// StaticCell owns Rmt; each strip gets its own RMT transmit channel and a
+// generated wrapper in src/drivers/ws2812.rs that encodes GRB frames using a
+// 10 MHz tick (100 ns): 0 = 400 ns high, 800 ns low; 1 = 800 ns high,
+// 400 ns low; reset = 120 us low.
+
+fn ws2812_runtime_mode(runtime: esp32gorge.core.ExecutionModel) -> str {
+    if is_async(runtime) {
+        return "esp_hal::Async"
+    }
+    "esp_hal::Blocking"
+}
+
+pub fn ws2812_wrapper_type(id: str) -> str {
+    "crate::drivers::ws2812::Ws2812_${id}"
+}
+
+pub fn emit_ws2812_channel(
+    strip: esp32gorge.core.Ws2812Component,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> ComponentEmission {
+    let out = ComponentEmission.empty()
+    let rust_type = ws2812_wrapper_type(strip.id)
+    out.context_field = Option.Some(ContextField { name: strip.id.clone(), rust_type: rust_type.clone() })
+    out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
+    if strip.channel == 0u8 {
+        if is_async(runtime) {
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_rmt_cell: static_cell::StaticCell<esp_hal::rmt::Rmt<'static, esp_hal::Async>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let __gorge_rmt = __gorge_rmt_cell.init(esp_hal::rmt::Rmt::new(peripherals.RMT, esp_hal::rmt::RmtConfig::default()).unwrap().into_async());")
+        } else {
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_rmt_cell: static_cell::StaticCell<esp_hal::rmt::Rmt<'static>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let __gorge_rmt = __gorge_rmt_cell.init(esp_hal::rmt::Rmt::new(peripherals.RMT, esp_hal::rmt::RmtConfig::default()).unwrap());")
+        }
+    }
+    let local = "__gorge_${strip.id}"
+    let channel_call = if is_async(runtime) {
+        "async_tx_channel"
+    } else {
+        "tx_channel"
+    }
+    out.init_stmts.push("let ${local}_tx = __gorge_rmt.${channel_call}(peripherals.RMT_CH${strip.channel}, esp_hal::rmt::TxConfig::default().with_tick_rate(esp_hal::time::Rate::from_mhz(10))).unwrap().with_pin(peripherals.GPIO${strip.pin});")
+    out.init_stmts.push("let ${local} = ${rust_type}::new(${local}_tx);")
+    out
+}
+
+pub fn emit_ws2812_module(
+    ir: esp32gorge.core.SystemIR,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> str {
+    let out: str = ""
+    let mode = ws2812_runtime_mode(runtime)
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            esp32gorge.core.Component.Ws2812(strip) => {
+                let length = strip.length.to_u64()
+                let frame_len = length * 24u64 + 1u64
+                out.push("// Generated WS2812 driver for strip '${strip.id}': ${strip.length} pixels.\n")
+                out.push("#[allow(non_camel_case_types)]\npub struct Ws2812_${strip.id} {\n    tx: esp_hal::rmt::TxChannel<'static, ${mode}>,\n    pixels: [(u8, u8, u8); ${length}],\n}\n\n")
+                out.push("impl Ws2812_${strip.id} {\n    pub(crate) fn new(tx: esp_hal::rmt::TxChannel<'static, ${mode}>) -> Self {\n        Self {\n            tx,\n            pixels: [(0, 0, 0); ${length}],\n        }\n    }\n\n")
+                out.push("    pub fn set_pixel(&mut self, index: usize, red: u8, green: u8, blue: u8) {\n        if let Some(pixel) = self.pixels.get_mut(index) {\n            *pixel = (red, green, blue);\n        }\n    }\n\n")
+                out.push("    pub fn clear(&mut self) {\n        self.pixels = [(0, 0, 0); ${length}];\n    }\n\n")
+                out.push("    pub fn pixels(&self) -> &[(u8, u8, u8)] {\n        &self.pixels\n    }\n\n")
+                if is_async(runtime) {
+                    out.push("    pub async fn show(&mut self) -> Result<(), esp_hal::rmt::TxError> {\n")
+                } else {
+                    out.push("    pub fn show(&mut self) -> Result<(), esp_hal::rmt::TxError> {\n")
+                }
+                out.push("        const T0H: u16 = 4;\n        const T0L: u16 = 8;\n        const T1H: u16 = 8;\n        const T1L: u16 = 4;\n        const RESET: u16 = 600;\n")
+                out.push("        let mut frame = [esp_hal::rmt::PulseCode::default(); ${frame_len}];\n")
+                out.push("        let mut index = 0usize;\n")
+                out.push("        for &(red, green, blue) in &self.pixels {\n            for byte in [green, red, blue] {\n                let mut bit = 8usize;\n                while bit > 0 {\n                    bit -= 1;\n                    let one = ((byte >> bit) & 1u8) != 0u8;\n                    frame[index] = esp_hal::rmt::PulseCode::new(\n                        esp_hal::gpio::Level::High,\n                        if one { T1H } else { T0H },\n                        esp_hal::gpio::Level::Low,\n                        if one { T1L } else { T0L },\n                    );\n                    index += 1;\n                }\n            }\n        }\n")
+                out.push("        frame[index] = esp_hal::rmt::PulseCode::new(\n            esp_hal::gpio::Level::Low,\n            RESET,\n            esp_hal::gpio::Level::Low,\n            RESET,\n        );\n        index += 1;\n")
+                if is_async(runtime) {
+                    out.push("        self.tx.transmit_async(&frame[..index]).await\n    }\n}\n\n")
+                } else {
+                    out.push("        self.tx.transmit(&frame[..index])\n    }\n}\n\n")
+                }
+            }
+            esp32gorge.core.Component.Gpio(_) => {}
+            esp32gorge.core.Component.I2cBus(_) => {}
+            esp32gorge.core.Component.SpiBus(_) => {}
+            esp32gorge.core.Component.UartBus(_) => {}
+            esp32gorge.core.Component.BusDevice(_) => {}
+            esp32gorge.core.Component.PwmTimer(_) => {}
+            esp32gorge.core.Component.PwmChannel(_) => {}
+            esp32gorge.core.Component.AdcChannel(_) => {}
+            esp32gorge.core.Component.Wifi(_) => {}
+        }
+        i = i + 1
+    }
+    out
+}

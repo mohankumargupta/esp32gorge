@@ -25,6 +25,7 @@ available = [
 # - rtc_pins: pins usable while the CPU is off (RTC domain)
 # - peripheral_blocks: concrete peripheral instances (launch a block by kind and index)
 # - ledc_timers / ledc_channels: LEDC block resource counts
+# - rmt_channels: RMT transmit channel count
 #
 # Chips without an entry here have no pin catalog yet and pin checks will fail
 # until their entry is added.
@@ -46,6 +47,7 @@ adc2_pins = []
 rtc_pins = []
 ledc_timers = 4
 ledc_channels = 6
+rmt_channels = 2
 peripheral_blocks = [
     { kind = "uart", index = 0 },
     { kind = "uart", index = 1 },
@@ -76,6 +78,7 @@ adc2_pins = []
 rtc_pins = []
 ledc_timers = 4
 ledc_channels = 6
+rmt_channels = 2
 peripheral_blocks = [
     { kind = "uart", index = 0 },
     { kind = "uart", index = 1 },

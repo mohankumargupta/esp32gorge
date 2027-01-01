@@ -133,6 +133,15 @@ pub struct AdcChannelComponent {
 }
 
 @derive(std.Eq, std.Show)
+pub struct Ws2812Component {
+    pub id: str,
+    pub pin: u8,
+    pub length: u16,
+    pub channel: u8,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
 pub struct WifiComponent {
     pub id: str,
     pub ssid: str,
@@ -150,6 +159,7 @@ pub enum Component {
     PwmTimer(PwmTimerComponent),
     PwmChannel(PwmChannelComponent),
     AdcChannel(AdcChannelComponent),
+    Ws2812(Ws2812Component),
     Wifi(WifiComponent),
 }
 
@@ -169,6 +179,7 @@ pub enum ExportKind {
     PwmTimer,
     PwmChannel,
     AdcChannel,
+    Ws2812,
     Wifi,
 }
 
@@ -252,6 +263,7 @@ pub fn SystemIR.find_bus(ir: SystemIR, id: str) -> Option<BusComponent> {
             Component.PwmTimer(_) => {}
             Component.PwmChannel(_) => {}
             Component.AdcChannel(_) => {}
+            Component.Ws2812(_) => {}
             Component.Wifi(_) => {}
         }
         i = i + 1
@@ -284,6 +296,7 @@ pub fn SystemIR.find_bus_node(ir: SystemIR, id: str) -> Option<NodeId> {
             Component.PwmTimer(_) => {}
             Component.PwmChannel(_) => {}
             Component.AdcChannel(_) => {}
+            Component.Ws2812(_) => {}
             Component.Wifi(_) => {}
         }
         i = i + 1
@@ -305,6 +318,7 @@ pub fn SystemIR.has_wifi(ir: SystemIR) -> bool {
             Component.PwmTimer(_) => {}
             Component.PwmChannel(_) => {}
             Component.AdcChannel(_) => {}
+            Component.Ws2812(_) => {}
         }
         i = i + 1
     }
@@ -328,6 +342,7 @@ pub fn SystemIR.has_adc_unit(ir: SystemIR, unit: AdcUnit) -> bool {
             Component.BusDevice(_) => {}
             Component.PwmTimer(_) => {}
             Component.PwmChannel(_) => {}
+            Component.Ws2812(_) => {}
             Component.Wifi(_) => {}
         }
         i = i + 1
@@ -352,6 +367,7 @@ pub fn SystemIR.find_pwm_timer(ir: SystemIR, id: str) -> Option<PwmTimerComponen
             Component.BusDevice(_) => {}
             Component.PwmChannel(_) => {}
             Component.AdcChannel(_) => {}
+            Component.Ws2812(_) => {}
             Component.Wifi(_) => {}
         }
         i = i + 1
@@ -376,6 +392,7 @@ pub fn SystemIR.has_pwm_channel(ir: SystemIR, timer_id: str, channel: u8) -> boo
             Component.BusDevice(_) => {}
             Component.PwmTimer(_) => {}
             Component.AdcChannel(_) => {}
+            Component.Ws2812(_) => {}
             Component.Wifi(_) => {}
         }
         i = i + 1
