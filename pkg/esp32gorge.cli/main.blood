@@ -1,6 +1,213 @@
 namespace esp32gorge.cli
 
-// CLI entry point. Argument parsing and host IO arrive in M5.
-pub fn main() -> u8 {
+// CLI host realizer: parse args, load substitutions, resolve, lower through the
+// Backend service, and sync the resulting artifacts into `<project>/build/`.
+
+fn usage() -> str {
+    "usage: esp32gorge build <project.espf.txt> [--backend esp-hal]\n"
+}
+
+fn dir_of(path: str) -> str {
+    let i = path.len()
+    while i > 0 {
+        if path.byte(i - 1) == 0x2Fu8 {
+            let d = path[0..i - 1].clone()
+            if d.len() == 0 {
+                return "/"
+            }
+            return d
+        }
+        i = i - 1
+    }
+    "."
+}
+
+fn load_source(path: str) -> Option<str> needs { std.sys.Fs, std.sys.Stdio } {
+    let result: Option<str> = try {
+        Option.Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("error: cannot read ${path}")
+            Option.None
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("error: ${path} is not valid UTF-8")
+            Option.None
+        }
+    }
+    result
+}
+
+fn read_optional(path: str) -> str needs { std.sys.Fs } {
+    let result: Option<str> = try {
+        Option.Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => Option.None
+        std.Malformed { .. } => Option.None
+    }
+    if result is .Some(text) {
+        return text
+    }
+    ""
+}
+
+fn write_if_changed(full: str, content: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let changed = true
+    if std.sys.Fs.exists(full)? {
+        let old = std.sys.Fs.read(full)?
+        changed = old != std.bytes.of_str(content)
+    }
+    if changed {
+        std.sys.Fs.write_atomic(full, std.bytes.of_str(content))?
+    }
+}
+
+fn prune_stale(build_dir: str, artifacts: Vec<esp32gorge.core.Artifact>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries = std.fs_ops.walk_dir(build_dir)?
+    let prefix = "${build_dir}/"
+    let i: u64 = 0
+    while i < entries.len() {
+        let entry = entries[i]
+        if !entry.is_dir {
+            let rel = if entry.path.starts_with(prefix) {
+                entry.path[prefix.len()..].clone()
+            } else {
+                entry.path.clone()
+            }
+            let keep = rel == "Cargo.lock" || rel.starts_with("target/")
+            if !keep {
+                let listed = false
+                let a: u64 = 0
+                while a < artifacts.len() {
+                    if artifacts[a].path == rel {
+                        listed = true
+                    }
+                    a = a + 1
+                }
+                if !listed {
+                    std.sys.Fs.remove(entry.path)?
+                }
+            }
+        }
+        i = i + 1
+    }
+}
+
+fn sync_build(build_dir: str, artifacts: Vec<esp32gorge.core.Artifact>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(build_dir)?
+    let i: u64 = 0
+    while i < artifacts.len() {
+        let artifact = artifacts[i].clone()
+        let full = std.path.join(build_dir, artifact.path)
+        let parent = dir_of(full)
+        if parent != "." && parent != "/" && parent != "" {
+            std.sys.Fs.make_dir_all(parent)?
+        }
+        write_if_changed(full, artifact.content)?
+        i = i + 1
+    }
+    prune_stale(build_dir, artifacts)?
+}
+
+fn run_build(project_path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let .Some(source) = load_source(project_path) else { return 1 }
+
+    let project_result: Option<esp32gorge.core.RawESP32Project> = try {
+        Option.Some(esp32gorge.core.parse(source)?)
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln(esp32gorge.core.format_parse_error(project_path, source, err))
+            Option.None
+        }
+    }
+    let .Some(project) = project_result else { return 1 }
+
+    let project_dir = dir_of(project_path)
+    let subs = esp32gorge.core.SubstitutionMap.new()
+    let env_path = std.path.join(project_dir, "substitutions.env")
+    let has_env = try { std.sys.Fs.exists(env_path)? } catch {
+        std.sys.IoError { .. } => false
+    }
+    if has_env {
+        let file_subs = esp32gorge.core.parse_env_file(read_optional(env_path))
+        for entry in file_subs.entries {
+            subs.insert(entry.name, entry.value)
+        }
+    }
+    let names = esp32gorge.core.project_env_names(project)
+    for name in names {
+        if std.sys.Env.var(name) is .Some(value) {
+            subs.insert(name, value)
+        }
+    }
+
+    let outcome = esp32gorge.core.resolve_project(project, subs)
+    if outcome.diagnostics.len() > 0 {
+        std.sys.Stdio.eprintln(esp32gorge.core.format_diagnostics(
+            project_path,
+            source,
+            project.spans,
+            outcome.diagnostics,
+        ))
+    }
+    let has_errors = false
+    let d: u64 = 0
+    while d < outcome.diagnostics.len() {
+        if outcome.diagnostics[d].severity == esp32gorge.core.Severity.Error {
+            has_errors = true
+        }
+        d = d + 1
+    }
+    if has_errors {
+        return 1
+    }
+
+    let lowered: Option<Vec<esp32gorge.core.Artifact>> = try {
+        Option.Some(provide { esp32gorge.backend.esphal.EspHalBackend.Layer } {
+            esp32gorge.core.Backend.lower(outcome.ir)?
+        })
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("error: lowering failed: ${err}")
+            Option.None
+        }
+    }
+    let .Some(artifacts) = lowered else { return 1 }
+
+    let app_path = std.path.join(std.path.join(project_dir, "src"), "app.rs")
+    let .Some(app_source) = load_source(app_path) else { return 1 }
+    artifacts.push(esp32gorge.core.Artifact.new("src/app.rs", app_source))
+
+    let build_dir = std.path.join(project_dir, "build")
+    let synced = try {
+        sync_build(build_dir, artifacts)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !synced {
+        std.sys.Stdio.eprintln("error: cannot sync build directory '${build_dir}'")
+        return 1
+    }
     0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 2 || args[0] != "build" {
+            std.sys.Stdio.eprintln(usage())
+            return 2
+        }
+        let project_path = args[1].clone()
+        let backend = "esp-hal"
+        if args.len() >= 4 && args[2] == "--backend" {
+            backend = args[3].clone()
+        }
+        if backend != "esp-hal" {
+            std.sys.Stdio.eprintln("error: unsupported backend '${backend}' (M5 supports esp-hal)")
+            return 2
+        }
+        run_build(project_path)
+    }
 }

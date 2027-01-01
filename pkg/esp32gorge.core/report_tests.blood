@@ -1,0 +1,64 @@
+namespace esp32gorge.core
+
+test "formats diagnostics with line, column, excerpt, and remediation" {
+    let src = r#"# esp32gorge
+<project name="bad" chip="esp32s3" runtime="blocking" />
+# peripherals
+# devices
+# services
+"#
+    let project = parse(src)?
+    let outcome = resolve_project(project, SubstitutionMap.new())
+    let diags = outcome.diagnostics
+    assert diags.len() > 0
+    let text = format_diagnostics("bad.espf.txt", src, project.spans, diags)
+    assert text.contains("bad.espf.txt:2:1: error [UnknownChip]: chip 'esp32s3' is not in the chip catalog")
+    assert text.contains("  [UnknownChip]") == false
+    assert text.contains("  help: set chip to a chip from the chip catalog")
+    assert text.contains("\n  ^\n")
+}
+
+test "formats parse errors with line and column" {
+    let src = r#"# esp32gorge
+<project name="bad" chip="esp32c3" runtime="blocking" />
+# peripherals
+<led id="x" gpio="gpio4" >
+# devices
+# services
+"#
+    let text = ""
+    let maybe: Option<RawESP32Project> = try {
+        Option.Some(parse(src)?)
+    } catch {
+        err => {
+            text = format_parse_error("bad.espf.txt", src, err)
+            Option.None
+        }
+    }
+    assert maybe is .None
+    assert text.contains("bad.espf.txt:4:")
+    assert text.contains("error [E0101]")
+}
+
+test "env file parser reads key=value pairs" {
+    let map = parse_env_file("# comment\nLED_PIN = gpio4\nQUOTED=\"hello\"\n\nEMPTY=\n")
+    assert map.get("LED_PIN") == Option.Some("gpio4")
+    assert map.get("QUOTED") == Option.Some("hello")
+    assert map.get("EMPTY") == Option.Some("")
+    assert map.get("MISSING") == Option.None
+}
+
+test "project_env_names finds attributes referenced with env:NAME" {
+    let src = r#"# esp32gorge
+<project name="env" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<led id="status" gpio="env:LED_PIN" />
+<button id="btn" gpio="env:" />
+# services
+"#
+    let project = parse(src)?
+    let names = project_env_names(project)
+    assert names.len() == 1
+    assert names[0] == "LED_PIN"
+}

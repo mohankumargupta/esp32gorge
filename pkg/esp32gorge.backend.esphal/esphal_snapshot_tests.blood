@@ -42,7 +42,7 @@ fn resolve_src(src: str) -> esp32gorge.core.SystemIR fails { esp32gorge.core.Par
     outcome.ir
 }
 
-fn generated(artifacts: Vec<Artifact>, path: str) -> str {
+fn generated(artifacts: Vec<esp32gorge.core.Artifact>, path: str) -> str {
     for artifact in artifacts {
         if artifact.path == path {
             return artifact.content.clone()

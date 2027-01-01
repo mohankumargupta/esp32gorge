@@ -3,9 +3,9 @@ namespace esp32gorge.backend.esphal
 // Lowers a resolved SystemIR into a complete Rust crate as Vec<Artifact>.
 // Pure: no host IO, no template engine, no Cargo.toml patching.
 
-pub fn lower(ir: esp32gorge.core.SystemIR) -> Vec<Artifact> fails { LowerError } {
+pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact> fails { esp32gorge.core.LowerError } {
     let target = esphal_target(ir.policy.chip)
-    let .Some(hal_target) = target else { fail LowerError.UnknownTarget }
+    let .Some(hal_target) = target else { fail esp32gorge.core.LowerError.UnknownTarget }
     let runtime = ir.policy.runtime
 
     let dag = InitDag.new()
@@ -31,10 +31,10 @@ pub fn lower(ir: esp32gorge.core.SystemIR) -> Vec<Artifact> fails { LowerError }
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
             }
-            esp32gorge.core.Component.I2cBus(_) => { fail LowerError.UnsupportedComponent }
-            esp32gorge.core.Component.SpiBus(_) => { fail LowerError.UnsupportedComponent }
-            esp32gorge.core.Component.UartBus(_) => { fail LowerError.UnsupportedComponent }
-            esp32gorge.core.Component.BusDevice(_) => { fail LowerError.UnsupportedComponent }
+            esp32gorge.core.Component.I2cBus(_) => { fail esp32gorge.core.LowerError.UnsupportedComponent }
+            esp32gorge.core.Component.SpiBus(_) => { fail esp32gorge.core.LowerError.UnsupportedComponent }
+            esp32gorge.core.Component.UartBus(_) => { fail esp32gorge.core.LowerError.UnsupportedComponent }
+            esp32gorge.core.Component.BusDevice(_) => { fail esp32gorge.core.LowerError.UnsupportedComponent }
         }
         i = i + 1
     }
@@ -44,7 +44,7 @@ pub fn lower(ir: esp32gorge.core.SystemIR) -> Vec<Artifact> fails { LowerError }
         dag.add_edge(node, bind)
     }
     let order = dag.topo_order()
-    let .Some(schedule) = order else { fail LowerError.InitCycle }
+    let .Some(schedule) = order else { fail esp32gorge.core.LowerError.InitCycle }
 
     let deps = default_cargo_deps(ir.policy)
     let e: u64 = 0
@@ -58,28 +58,28 @@ pub fn lower(ir: esp32gorge.core.SystemIR) -> Vec<Artifact> fails { LowerError }
                 err => Option.Some(err)
             }
             if outcome is .Some(_conflict) {
-                fail LowerError.CargoConflict
+                fail esp32gorge.core.LowerError.CargoConflict
             }
         }
         e = e + 1
     }
 
-    let artifacts: Vec<Artifact> = []
-    artifacts.push(Artifact.new("Cargo.toml", emit_cargo_toml(ir.policy, deps)))
-    artifacts.push(Artifact.new(".cargo/config.toml", emit_cargo_config(hal_target)))
-    artifacts.push(Artifact.new(".cargo/esp-config.toml", emit_esp_config()))
-    artifacts.push(Artifact.new("build.rs", emit_build_rs()))
-    artifacts.push(Artifact.new("rust-toolchain.toml", emit_rust_toolchain(hal_target)))
-    artifacts.push(Artifact.new(".gitignore", emit_gitignore()))
-    artifacts.push(Artifact.new(".clippy.toml", emit_clippy_toml()))
-    artifacts.push(Artifact.new("src/lib.rs", emit_lib_rs(runtime)))
-    artifacts.push(Artifact.new("src/bin/main.rs", emit_main_rs(ir.policy)))
-    artifacts.push(Artifact.new("src/platform.rs", emit_platform(ir, emissions, dag, schedule)))
-    artifacts.push(Artifact.new("src/context.rs", emit_context(runtime, emissions)))
+    let artifacts: Vec<esp32gorge.core.Artifact> = []
+    artifacts.push(esp32gorge.core.Artifact.new("Cargo.toml", emit_cargo_toml(ir.policy, deps)))
+    artifacts.push(esp32gorge.core.Artifact.new(".cargo/config.toml", emit_cargo_config(hal_target)))
+    artifacts.push(esp32gorge.core.Artifact.new(".cargo/esp-config.toml", emit_esp_config()))
+    artifacts.push(esp32gorge.core.Artifact.new("build.rs", emit_build_rs()))
+    artifacts.push(esp32gorge.core.Artifact.new("rust-toolchain.toml", emit_rust_toolchain(hal_target)))
+    artifacts.push(esp32gorge.core.Artifact.new(".gitignore", emit_gitignore()))
+    artifacts.push(esp32gorge.core.Artifact.new(".clippy.toml", emit_clippy_toml()))
+    artifacts.push(esp32gorge.core.Artifact.new("src/lib.rs", emit_lib_rs(runtime)))
+    artifacts.push(esp32gorge.core.Artifact.new("src/bin/main.rs", emit_main_rs(ir.policy)))
+    artifacts.push(esp32gorge.core.Artifact.new("src/platform.rs", emit_platform(ir, emissions, dag, schedule)))
+    artifacts.push(esp32gorge.core.Artifact.new("src/context.rs", emit_context(runtime, emissions)))
 
     for emission in emissions {
         for extra in emission.extra_files {
-            artifacts.push(Artifact.new(extra.path, extra.content))
+            artifacts.push(esp32gorge.core.Artifact.new(extra.path, extra.content))
         }
     }
     artifacts

@@ -1,0 +1,9 @@
+namespace esp32gorge.backend.esphal.EspHalBackend
+
+// `Backend` layer for the esp-hal target.
+
+pub layer Layer: esp32gorge.core.Backend {
+    fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact> fails { esp32gorge.core.LowerError } {
+        esp32gorge.backend.esphal.lower(ir)?
+    }
+}

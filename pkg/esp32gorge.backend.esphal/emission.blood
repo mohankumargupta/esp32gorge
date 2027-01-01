@@ -16,7 +16,7 @@ pub struct ComponentEmission {
     pub static_decls: Vec<str>,
     pub init_stmts: Vec<str>,
     pub context_field: Option<ContextField>,
-    pub extra_files: Vec<Artifact>,
+    pub extra_files: Vec<esp32gorge.core.Artifact>,
 }
 
 pub fn ComponentEmission.empty() -> ComponentEmission {

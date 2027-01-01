@@ -49,7 +49,7 @@ def _build_firmware(case_dir: Path) -> BuiltFirmware:
     env["BLOOD_CPU"] = "generic"
     env.setdefault("ESP_LOG", "info")
     subprocess.run(
-        ["blood", "run", "esp32gorge.main", "--", "build", str(espf)],
+        ["blood", "run", "esp32gorge.cli.main", "--", "build", str(espf)],
         cwd=REPO_ROOT,
         env=env,
         check=True,

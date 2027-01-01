@@ -1,0 +1,109 @@
+namespace esp32gorge.core
+
+// Pure diagnostic and parse-error rendering. Every report carries
+// `path:line:column`, a source excerpt, a caret, and a remediation hint.
+
+fn spaces(n: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < n {
+        out.push(" ")
+        i = i + 1
+    }
+    out
+}
+
+fn excerpt(source: str, line: u64, column: u64) -> str {
+    let lines = source.lines()
+    if line == 0 || line > lines.len() {
+        return ""
+    }
+    let text = lines[line - 1]
+    let caret_col = if column > 0 { column - 1 } else { 0 }
+    let out = "  ${text}\n  "
+    out.push(spaces(caret_col))
+    out.push("^\n")
+    out
+}
+
+pub fn remediation(kind: ResolveErrorKind) -> str {
+    match kind {
+        ResolveErrorKind.UnknownChip => "set chip to a chip from the chip catalog (esp32c3 or esp32c6)",
+        ResolveErrorKind.PinOutOfRange => "use a gpio number that exists on the target chip",
+        ResolveErrorKind.PinFlashReserved => "choose a pin that is not reserved for flash",
+        ResolveErrorKind.PinPsramReserved => "choose a pin that is not reserved for PSRAM",
+        ResolveErrorKind.PinInputOnly => "choose an output-capable pin or change the direction to input",
+        ResolveErrorKind.PinCapabilityMismatch => "choose a pin that supports the requested capability",
+        ResolveErrorKind.PinConflict => "assign a different pin; each pin can be claimed only once",
+        ResolveErrorKind.PeripheralExhausted => "the chip has no more free instances of this peripheral",
+        ResolveErrorKind.PeripheralConflict => "use a different peripheral instance",
+        ResolveErrorKind.DmaExhausted => "free a DMA channel before claiming another one",
+        ResolveErrorKind.ChannelExhausted => "free a channel before claiming another one",
+        ResolveErrorKind.MissingAttribute => "add the required attribute to the element",
+        ResolveErrorKind.InvalidValue => "use one of the documented values for this attribute",
+        ResolveErrorKind.InvalidIdentifier => "use an ASCII identifier that is not a Rust keyword and does not start with __gorge",
+        ResolveErrorKind.DuplicateId => "give each element a unique id",
+        ResolveErrorKind.AttributeShape => "use '=' for a scalar attribute or '+=' for a list attribute",
+        ResolveErrorKind.MissingEnvVar => "set the environment variable or add it to substitutions.env",
+        ResolveErrorKind.UnknownRuntime => "use runtime=\"blocking\" or runtime=\"async\"",
+        ResolveErrorKind.UnknownConsole => "use output=\"uart\" or output=\"usb-serial-jtag\"",
+        ResolveErrorKind.UnknownLogger => "use format=\"log\", \"defmt\", or \"none\"",
+        ResolveErrorKind.UnknownPanic => "use handler=\"backtrace\", \"rtt\", or \"halt\"",
+        ResolveErrorKind.UnknownProfile => "use a profile from data/esp-generate-options.toml",
+        ResolveErrorKind.PolicyConflict => "remove the conflicting toolchain option",
+        ResolveErrorKind.UnknownTag => "use a supported element tag in this section",
+        ResolveErrorKind.UnknownBus => "declare the bus in # peripherals and reference it with $$id",
+        ResolveErrorKind.BusKindMismatch => "connect the device to a bus of the required kind",
+        ResolveErrorKind.InvalidAddress => "use a valid address from the driver contract",
+        ResolveErrorKind.UnsupportedDriverMode => "change the runtime or choose a driver that supports this mode",
+        ResolveErrorKind.UartBusFull => "connect only one device to a UART bus",
+    }
+}
+
+pub fn format_diagnostic(
+    path: str,
+    source: str,
+    spans: SpanArena,
+    diag: Diagnostic,
+) -> str {
+    let pos = if diag.span.id.to_u64() < spans.len() {
+        spans.pos(diag.span)
+    } else {
+        SourcePos { line: 1, column: 1 }
+    }
+    let severity = match diag.severity {
+        Severity.Error => "error",
+        Severity.Warning => "warning",
+    }
+    let out = "${path}:${pos.line}:${pos.column}: ${severity}"
+    if diag.kind is .Some(kind) {
+        let label = "${kind}".replace("ResolveErrorKind.", "")
+        out.push(" [${label}]")
+        out.push(": ${diag.msg}\n")
+        out.push(excerpt(source, pos.line, pos.column))
+        out.push("  help: ${remediation(kind)}\n")
+        return out
+    }
+    out.push(": ${diag.msg}\n")
+    out.push(excerpt(source, pos.line, pos.column))
+    out
+}
+
+pub fn format_diagnostics(
+    path: str,
+    source: str,
+    spans: SpanArena,
+    diagnostics: Vec<Diagnostic>,
+) -> str {
+    let out = ""
+    for diag in diagnostics {
+        out.push(format_diagnostic(path, source, spans, diag))
+    }
+    out
+}
+
+pub fn format_parse_error(path: str, source: str, err: ParseError) -> str {
+    let out = "${path}:${err.at.line}:${err.at.column}: error [${code(err.kind)}]: ${err.detail}\n"
+    out.push(excerpt(source, err.at.line, err.at.column))
+    out
+}
