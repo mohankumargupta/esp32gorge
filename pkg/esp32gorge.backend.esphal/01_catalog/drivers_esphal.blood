@@ -53,4 +53,10 @@ pub const ESP_HAL_DRIVERS: Vec<EspHalDriverSpec> = [
         version: "0.10.0",
         async_feature: "",
     },
+    EspHalDriverSpec {
+        kind: esp32gorge.core.DriverKind.Ssd1306,
+        crate_name: "ssd1306",
+        version: "0.10.0",
+        async_feature: "async",
+    },
 ]

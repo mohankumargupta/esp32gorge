@@ -31,12 +31,23 @@ test "driver contracts carry bus, addresses, and mode flags" {
     assert lcd.blocking
     assert !lcd.async
     assert lcd.addresses == []
+
+    let oled = driver_contract(DriverKind.Ssd1306).get()?
+    assert oled.bus == BusKind.I2c
+    assert oled.addresses == [60u8, 61u8]
+    assert !oled.requires_cs
+    assert !oled.requires_dc
+    assert !oled.optional_rst
+    assert oled.has_size
+    assert oled.blocking
+    assert oled.async
 }
 
 test "maps device tags to DriverKind" {
     assert driver_kind_for_tag("tmp102") == Option.Some(DriverKind.Tmp102)
     assert driver_kind_for_tag("mhz19b") == Option.Some(DriverKind.Mhz19b)
     assert driver_kind_for_tag("missing") == Option.None
-    assert driver_contracts().len() == 7
+    assert driver_contracts().len() == 8
     assert driver_kind_for_tag("ili9341") == Option.Some(DriverKind.Ili9341)
+    assert driver_kind_for_tag("ssd1306") == Option.Some(DriverKind.Ssd1306)
 }

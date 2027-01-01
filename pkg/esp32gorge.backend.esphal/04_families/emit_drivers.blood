@@ -41,6 +41,7 @@ fn device_bus_expr(kind: esp32gorge.core.DriverKind, bus_id: str, shared: bool, 
         esp32gorge.core.DriverKind.Tmp123 => "__gorge_${bus_id}",
         esp32gorge.core.DriverKind.Mhz19b => "__gorge_${bus_id}",
         esp32gorge.core.DriverKind.Ili9341 => "__gorge_${bus_id}",
+        esp32gorge.core.DriverKind.Ssd1306 => i2c_device_bus_expr(bus_id, shared, runtime),
     }
 }
 
@@ -85,6 +86,7 @@ fn driver_tag(kind: esp32gorge.core.DriverKind) -> str {
         esp32gorge.core.DriverKind.Tmp123 => "tmp123",
         esp32gorge.core.DriverKind.Mhz19b => "mhz19b",
         esp32gorge.core.DriverKind.Ili9341 => "ili9341",
+        esp32gorge.core.DriverKind.Ssd1306 => "ssd1306",
     }
 }
 
@@ -128,6 +130,24 @@ fn device_doc(device: esp32gorge.core.BusDeviceComponent, bus_id: str) -> str {
         }
         return "From `.espf.txt`: `<ili9341 id=\"${device.id}\" bus=\"${espf_ref_text(bus_id)}\"${cs}${dc}${rst}${width}${height} />`"
     }
+    if device.kind == esp32gorge.core.DriverKind.Ssd1306 {
+        let address = if device.address is .Some(value) {
+            " address=\"${value}\""
+        } else {
+            ""
+        }
+        let width = if device.width is .Some(value) {
+            " width=\"${value}\""
+        } else {
+            ""
+        }
+        let height = if device.height is .Some(value) {
+            " height=\"${value}\""
+        } else {
+            ""
+        }
+        return "From `.espf.txt`: `<ssd1306 id=\"${device.id}\" bus=\"${espf_ref_text(bus_id)}\"${address}${width}${height} />`"
+    }
     let address = if device.address is .Some(value) {
         " address=\"${value}\""
     } else {
@@ -159,6 +179,49 @@ fn ili9341_bus_expr(bus_id: str, cs_pin: str, shared: bool, runtime: esp32gorge.
         return tmp123_bus_expr(bus_id, cs_pin, shared, runtime)
     }
     "embedded_hal_bus::spi::ExclusiveDevice::new_no_delay(__gorge_${bus_id}, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default())).unwrap()"
+}
+
+fn ssd1306_size_type(device: esp32gorge.core.BusDeviceComponent) -> str {
+    let width: u16 = 128u16
+    let height: u16 = 64u16
+    if device.width is .Some(value) {
+        width = value
+    }
+    if device.height is .Some(value) {
+        height = value
+    }
+    if width == 128u16 && height == 64u16 {
+        return "ssd1306::prelude::DisplaySize128x64"
+    }
+    if width == 128u16 && height == 32u16 {
+        return "ssd1306::prelude::DisplaySize128x32"
+    }
+    if width == 96u16 && height == 16u16 {
+        return "ssd1306::prelude::DisplaySize96x16"
+    }
+    if width == 72u16 && height == 40u16 {
+        return "ssd1306::prelude::DisplaySize72x40"
+    }
+    if width == 64u16 && height == 48u16 {
+        return "ssd1306::prelude::DisplaySize64x48"
+    }
+    if width == 64u16 && height == 32u16 {
+        return "ssd1306::prelude::DisplaySize64x32"
+    }
+    "ssd1306::prelude::DisplaySize128x64"
+}
+
+fn ssd1306_display_type(
+    device: esp32gorge.core.BusDeviceComponent,
+    shared: bool,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> str {
+    let bus_type = i2c_bus_type(runtime, shared)
+    let size = ssd1306_size_type(device)
+    if is_async(runtime) {
+        return "ssd1306::Ssd1306Async<ssd1306::prelude::I2CInterface<${bus_type}>, ${size}, ssd1306::mode::BufferedGraphicsModeAsync<${size}>>"
+    }
+    "ssd1306::Ssd1306<ssd1306::prelude::I2CInterface<${bus_type}>, ${size}, ssd1306::mode::BufferedGraphicsMode<${size}>>"
 }
 
 fn device_rust_type(
@@ -193,6 +256,7 @@ fn device_rust_type(
         esp32gorge.core.DriverKind.Ili9341 => {
             "mipidsi::Display<${ili9341_di_type(shared)}, mipidsi::models::ILI9341Rgb565, ${ili9341_rst_type(device)}>"
         }
+        esp32gorge.core.DriverKind.Ssd1306 => ssd1306_display_type(device, shared, runtime),
     }
 }
 
@@ -296,6 +360,20 @@ pub fn emit_bus_device(
             }
             out.deps.push(CargoDep { name: "embedded-hal-bus", version: "0.3.0", features: [] })
             out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
+            out.deps.push(CargoDep { name: "embedded-graphics", version: "0.8.2", features: [] })
+        }
+        esp32gorge.core.DriverKind.Ssd1306 => {
+            let bus_expr = i2c_device_bus_expr(bus_id, shared, runtime)
+            let address = addr_text(device.address)
+            let size = ssd1306_size_type(device)
+            let iface = "ssd1306::I2CDisplayInterface::new_custom_address(${bus_expr}, ${address})"
+            if is_async(runtime) {
+                out.init_stmts.push("let mut ${local} = ssd1306::Ssd1306Async::new(${iface}, ${size}, ssd1306::prelude::DisplayRotation::Rotate0).into_buffered_graphics_mode();")
+                out.init_stmts.push("ssd1306::prelude::DisplayConfigAsync::init(&mut ${local}).await.unwrap();")
+            } else {
+                out.init_stmts.push("let mut ${local} = ssd1306::Ssd1306::new(${iface}, ${size}, ssd1306::prelude::DisplayRotation::Rotate0).into_buffered_graphics_mode();")
+                out.init_stmts.push("ssd1306::prelude::DisplayConfig::init(&mut ${local}).unwrap();")
+            }
             out.deps.push(CargoDep { name: "embedded-graphics", version: "0.8.2", features: [] })
         }
     }

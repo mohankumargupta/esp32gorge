@@ -1,0 +1,8 @@
+{
+  "parts": {
+    "oled": {
+      "module": "../../parts/ssd1306.wasm",
+      "pins": { "SCL": 6, "SDA": 5 }
+    }
+  }
+}

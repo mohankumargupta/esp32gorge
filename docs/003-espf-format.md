@@ -403,6 +403,23 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
   the `cs` pin; a shared bus uses a `RefCellDevice`. A 512-byte static buffer is
   allocated per display for batched pixel writes.
 
+### 2.10b I2C OLED Displays (`# devices` `<ssd1306>`)
+
+- `<ssd1306 id="oled" bus="$i2c0" address="0x3C" width="128" height="64" />`
+  binds an SSD1306 OLED to an `<i2c>` bus.
+- `id`, `bus`, and `address` are required. `address` must be `0x3C` or `0x3D`.
+- `width` and `height` select the panel geometry. Supported sizes are `128x64`
+  (default), `128x32`, `96x16`, `72x40`, `64x48`, and `64x32`; other sizes fail
+  Stage 2 with `InvalidValue`.
+- The device uses the `ssd1306` crate in buffered graphics mode and is exposed on
+  `Context` as the field `ctx.<id>` of type `ssd1306::Ssd1306` (or
+  `ssd1306::Ssd1306Async` in async projects). The display is initialized during
+  startup. Use the `embedded-graphics` `DrawTarget` API with `BinaryColor`, then
+  call `flush()` to send the framebuffer. The generated `Cargo.toml` includes
+  `ssd1306` and `embedded-graphics`.
+- The driver supports blocking and async runtimes, on exclusive or shared I2C
+  buses. Async projects enable the `ssd1306` crate's `async` feature.
+
 ### 2.10 Bus Drivers (`# devices`)
 
 Devices from [`data/drivers.toml`](../data/drivers.toml) are bound to a bus with
@@ -424,12 +441,13 @@ devices use a chip-select pin with `cs`:
 - `bus` must reference a bus in `# peripherals` whose kind matches the driver
   contract.
 - `address` must be valid for the driver (TMP102 and ADS1115 accept
-  `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`; BQ27220 accepts `0x55`).
+  `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`; BQ27220 accepts `0x55`; SSD1306
+  accepts `0x3C`–`0x3D`).
 - `cs` claims an exclusive pin. An SPI bus may have more than one device, each
   with its own `cs` pin. A UART bus may have only one device.
 - A device requires a driver that supports the project runtime. SHT31 and
   ILI9341 are blocking only, BQ27220 is async only, and TMP102, ADS1115,
-  TMP123, and MH-Z19B support both.
+  SSD1306, TMP123, and MH-Z19B support both.
 - Each I2C or display device adds its driver crate to the generated
   `Cargo.toml`, plus shared-bus wrapper crates when a bus is shared. TMP123 is a
   raw SPI driver and MH-Z19B is a raw UART driver: the generated `Context`

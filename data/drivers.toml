@@ -115,3 +115,17 @@ has_size = true
 crate = "mipidsi"
 version = "0.10.0"
 async_feature = ""
+
+[drivers.ssd1306]
+kind = "Ssd1306"
+bus = "i2c"
+addresses = [60, 61]
+blocking = true
+async = true
+requires_cs = false
+requires_dc = false
+optional_rst = false
+has_size = true
+crate = "ssd1306"
+version = "0.10.0"
+async_feature = "async"

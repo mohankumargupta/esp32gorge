@@ -457,6 +457,77 @@ test "rejects ili9341 on async runtime because mipidsi is blocking only" {
     assert diag_has(outcome.1, ResolveErrorKind.UnsupportedDriverMode)
 }
 
+test "resolves ssd1306 i2c oled with address and size" {
+    let src = r#"# esp32gorge
+<project name="oled" chip="esp32c3" runtime="blocking" />
+# peripherals
+<i2c id="i2c0" sda="gpio5" scl="gpio6" frequency="400kHz" />
+# devices
+<ssd1306 id="oled" bus="$i2c0" address="0x3D" width="128" height="32" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 2
+    let dev = ir.components[1].clone()
+    match dev {
+        Component.BusDevice(device) => {
+            assert device.kind == DriverKind.Ssd1306
+            assert device.bus_id == "i2c0"
+            assert device.address == Option.Some(61u8)
+            assert device.width == Option.Some(128u16)
+            assert device.height == Option.Some(32u16)
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+test "ssd1306 defaults to 128x64 and allows async" {
+    let src = r#"# esp32gorge
+<project name="oled" chip="esp32c3" runtime="async" />
+# peripherals
+<i2c id="i2c0" sda="gpio5" scl="gpio6" frequency="400kHz" />
+# devices
+<ssd1306 id="oled" bus="$i2c0" address="0x3C" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    let dev = ir.components[1].clone()
+    match dev {
+        Component.BusDevice(device) => {
+            assert device.address == Option.Some(60u8)
+            assert device.width == Option.Some(128u16)
+            assert device.height == Option.Some(64u16)
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+test "rejects invalid ssd1306 address and size" {
+    let src = r#"# esp32gorge
+<project name="oled" chip="esp32c3" runtime="blocking" />
+# peripherals
+<i2c id="i2c0" sda="gpio5" scl="gpio6" frequency="400kHz" />
+# devices
+<ssd1306 id="oled" bus="$i2c0" address="0x50" width="128" height="16" />
+<ssd1306 id="tall" bus="$i2c0" address="0x3C" width="64" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.InvalidAddress)
+    assert diag_has(diags, ResolveErrorKind.InvalidValue)
+}
+
 test "resolves uart bus and rejects a second device" {
     let src = r#"# esp32gorge
 <project name="uart" chip="esp32c3" runtime="blocking" />

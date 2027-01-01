@@ -11,6 +11,7 @@ pub enum DriverKind {
     Tmp123,
     Mhz19b,
     Ili9341,
+    Ssd1306,
 }
 
 @derive(std.Eq, std.Show)
@@ -110,6 +111,18 @@ pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
         requires_cs: true,
         requires_dc: true,
         optional_rst: true,
+        has_size: true,
+    },
+    DriverContract {
+        kind: DriverKind.Ssd1306,
+        tag: "ssd1306",
+        bus: BusKind.I2c,
+        addresses: [60, 61],
+        blocking: true,
+        async: true,
+        requires_cs: false,
+        requires_dc: false,
+        optional_rst: false,
         has_size: true,
     },
 ]

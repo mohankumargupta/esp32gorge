@@ -34,6 +34,15 @@ fn block_kind_name(kind: BlockKind) -> str {
     }
 }
 
+fn ssd1306_size_supported(width: u16, height: u16) -> bool {
+    (width == 128u16 && height == 64u16)
+        || (width == 128u16 && height == 32u16)
+        || (width == 96u16 && height == 16u16)
+        || (width == 72u16 && height == 40u16)
+        || (width == 64u16 && height == 48u16)
+        || (width == 64u16 && height == 32u16)
+}
+
 fn address_is_valid(contract: DriverContract, address: u8) -> bool {
     let i: u64 = 0
     while i < contract.addresses.len() {
@@ -148,7 +157,7 @@ pub fn resolve_device_element(
         }
     }
 
-    // SPI display control pins and panel size.
+    // Display control pins and panel size.
     let dc: Option<u8> = Option.None
     let rst: Option<u8> = Option.None
     let width: Option<u16> = Option.None
@@ -169,40 +178,56 @@ pub fn resolve_device_element(
                 rst = Option.Some(pin_number)
             }
         }
-        if contract.has_size {
-            let width_px: u16 = 240u16
-            let height_px: u16 = 320u16
-            let width_text = optional_attr(el, "width", subs)
-            if width_text is .Some(value) {
-                let parsed = parse_u32_digits(value)
-                if parsed is .Some(number) && number >= 1u32 && number <= 240u32 {
-                    width_px = number.to_u16()
-                } else {
-                    Ledger.emit_error(
-                        el.span,
-                        ResolveErrorKind.InvalidValue,
-                        "width '${value}' must be a number from 1 to 240",
-                    )
-                    extra_ok = false
-                }
-            }
-            let height_text = optional_attr(el, "height", subs)
-            if height_text is .Some(value) {
-                let parsed = parse_u32_digits(value)
-                if parsed is .Some(number) && number >= 1u32 && number <= 320u32 {
-                    height_px = number.to_u16()
-                } else {
-                    Ledger.emit_error(
-                        el.span,
-                        ResolveErrorKind.InvalidValue,
-                        "height '${value}' must be a number from 1 to 320",
-                    )
-                    extra_ok = false
-                }
-            }
-            width = Option.Some(width_px)
-            height = Option.Some(height_px)
+    }
+    if contract.has_size {
+        let max_width: u32 = 240u32
+        let max_height: u32 = 320u32
+        let width_px: u16 = 240u16
+        let height_px: u16 = 320u16
+        if kind == DriverKind.Ssd1306 {
+            max_width = 128u32
+            max_height = 64u32
+            width_px = 128u16
+            height_px = 64u16
         }
+        let width_text = optional_attr(el, "width", subs)
+        if width_text is .Some(value) {
+            let parsed = parse_u32_digits(value)
+            if parsed is .Some(number) && number >= 1u32 && number <= max_width {
+                width_px = number.to_u16()
+            } else {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "width '${value}' must be a number from 1 to ${max_width}",
+                )
+                extra_ok = false
+            }
+        }
+        let height_text = optional_attr(el, "height", subs)
+        if height_text is .Some(value) {
+            let parsed = parse_u32_digits(value)
+            if parsed is .Some(number) && number >= 1u32 && number <= max_height {
+                height_px = number.to_u16()
+            } else {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "height '${value}' must be a number from 1 to ${max_height}",
+                )
+                extra_ok = false
+            }
+        }
+        if kind == DriverKind.Ssd1306 && !ssd1306_size_supported(width_px, height_px) {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidValue,
+                "size ${width_px}x${height_px} is not supported by <${tag}>; use 128x64, 128x32, 96x16, 72x40, 64x48, or 64x32",
+            )
+            extra_ok = false
+        }
+        width = Option.Some(width_px)
+        height = Option.Some(height_px)
     }
 
     // Runtime support.

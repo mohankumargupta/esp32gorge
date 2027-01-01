@@ -1095,3 +1095,48 @@ test "ili9341 snapshot shares a bus with a chip-select RefCellDevice" {
     let ctx = generated(artifacts, "src/context.rs")
     assert ctx.contains("mipidsi::interface::SpiInterface<'static, embedded_hal_bus::spi::RefCellDevice<'static, esp_hal::spi::master::Spi<'static, esp_hal::Blocking>, esp_hal::gpio::Output<'static>, esp_hal::delay::Delay>, esp_hal::gpio::Output<'static>>")
 }
+
+const SSD1306_I2C_SRC: str = r#"# esp32gorge
+<project name="ssd1306_i2c" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+# peripherals
+<i2c id="i2c0" sda="gpio5" scl="gpio6" frequency="400kHz" />
+# devices
+<ssd1306 id="oled" bus="$i2c0" address="0x3C" />
+# services
+"#
+
+test "ssd1306 blocking snapshot emits buffered graphics display on exclusive i2c" {
+    let artifacts = lower(resolve_src(SSD1306_I2C_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("let __gorge_i2c0 = esp_hal::i2c::master::I2c::new(peripherals.I2C0, esp_hal::i2c::master::Config::default().with_frequency(esp_hal::time::Rate::from_hz(400000))).unwrap().with_sda(peripherals.GPIO5).with_scl(peripherals.GPIO6);")
+    assert platform.contains("let mut __gorge_oled = ssd1306::Ssd1306::new(ssd1306::I2CDisplayInterface::new_custom_address(__gorge_i2c0, 60), ssd1306::prelude::DisplaySize128x64, ssd1306::prelude::DisplayRotation::Rotate0).into_buffered_graphics_mode();")
+    assert platform.contains("ssd1306::prelude::DisplayConfig::init(&mut __gorge_oled).unwrap();")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("/// From `.espf.txt`: `<ssd1306 id=\"oled\" bus=\"$$i2c0\" address=\"60\" width=\"128\" height=\"64\" />`")
+    assert ctx.contains("pub oled: ssd1306::Ssd1306<ssd1306::prelude::I2CInterface<esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>, ssd1306::prelude::DisplaySize128x64, ssd1306::mode::BufferedGraphicsMode<ssd1306::prelude::DisplaySize128x64>>")
+    let cargo = generated(artifacts, "Cargo.toml")
+    assert cargo.contains("ssd1306 = \"0.10.0\"")
+    assert cargo.contains("embedded-graphics = \"0.8.2\"")
+}
+
+test "ssd1306 async snapshot shares i2c and selects a 128x32 panel" {
+    let src = r#"# esp32gorge
+<project name="ssd1306_shared" chip="esp32c3" runtime="async" />
+<console output="uart" />
+# peripherals
+<i2c id="i2c0" sda="gpio5" scl="gpio6" frequency="400kHz" />
+# devices
+<bq27220 id="gauge" bus="$i2c0" address="0x55" />
+<ssd1306 id="oled" bus="$i2c0" address="0x3C" width="128" height="32" />
+# services
+"#
+    let artifacts = lower(resolve_src(src)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("let mut __gorge_oled = ssd1306::Ssd1306Async::new(ssd1306::I2CDisplayInterface::new_custom_address(embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(__gorge_i2c0_bus), 60), ssd1306::prelude::DisplaySize128x32, ssd1306::prelude::DisplayRotation::Rotate0).into_buffered_graphics_mode();")
+    assert platform.contains("ssd1306::prelude::DisplayConfigAsync::init(&mut __gorge_oled).await.unwrap();")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("pub oled: ssd1306::Ssd1306Async<ssd1306::prelude::I2CInterface<embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>>, ssd1306::prelude::DisplaySize128x32, ssd1306::mode::BufferedGraphicsModeAsync<ssd1306::prelude::DisplaySize128x32>>")
+    let cargo = generated(artifacts, "Cargo.toml")
+    assert cargo.contains("ssd1306 = { version = \"0.10.0\", features = [\"async\"] }")
+}
