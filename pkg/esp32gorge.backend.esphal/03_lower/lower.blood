@@ -3,6 +3,13 @@ namespace esp32gorge.backend.esphal
 // Lowers a resolved SystemIR into a complete Rust crate as Vec<Artifact>.
 // Pure: no host IO, no template engine, no Cargo.toml patching.
 
+// Records one emitter result against the component id used by the init DAG.
+// Centralizing this keeps every family arm from having to remember setting id.
+fn record_emission(mut emissions: Vec<ComponentEmission>, mut emission: ComponentEmission, id: str) {
+    emission.id = id.clone()
+    emissions.push(emission.clone())
+}
+
 pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact> fails { esp32gorge.core.LowerError } {
     let target = esphal_target(ir.policy.chip)
     let .Some(hal_target) = target else { fail esp32gorge.core.LowerError.UnknownTarget }
@@ -26,8 +33,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             esp32gorge.core.Component.Gpio(gpio) => {
                 let emission = emit_gpio_component(gpio, runtime)
                 let id = gpio.id.clone()
-                emission.id = id.clone()
-                emissions.push(emission)
+                record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
@@ -36,8 +42,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 let shared = ir.bus_device_count(bus.id) > 1u64
                 let id = bus.id.clone()
                 let emission = emit_i2c_bus(bus, shared, runtime)
-                emission.id = id.clone()
-                emissions.push(emission)
+                record_emission(mut emissions, mut emission, id)
                 let stage = if shared { InitStage.SharedBusCell } else { InitStage.BusOrTimer }
                 let node = dag.add_node(stage, id)
                 dag.add_edge(anchor, node)
@@ -47,8 +52,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 let shared = ir.bus_device_count(bus.id) > 1u64
                 let id = bus.id.clone()
                 let emission = emit_spi_bus(bus, shared, runtime)
-                emission.id = id.clone()
-                emissions.push(emission)
+                record_emission(mut emissions, mut emission, id)
                 let stage = if shared { InitStage.SharedBusCell } else { InitStage.BusOrTimer }
                 let node = dag.add_node(stage, id)
                 dag.add_edge(anchor, node)
@@ -57,8 +61,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             esp32gorge.core.Component.UartBus(bus) => {
                 let id = bus.id.clone()
                 let emission = emit_uart_bus(bus, runtime)
-                emission.id = id.clone()
-                emissions.push(emission)
+                record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.BusOrTimer, id)
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
@@ -68,8 +71,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 let id = device.id.clone()
                 let bus_id = device.bus_id.clone()
                 let emission = emit_bus_device(device, bus_id, shared, runtime)
-                emission.id = id.clone()
-                emissions.push(emission)
+                record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
@@ -77,8 +79,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             esp32gorge.core.Component.PwmTimer(timer) => {
                 let id = timer.id.clone()
                 let emission = emit_pwm_timer(timer)
-                emission.id = id.clone()
-                emissions.push(emission)
+                record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.BusOrTimer, id)
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
@@ -86,8 +87,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             esp32gorge.core.Component.PwmChannel(channel) => {
                 let id = channel.id.clone()
                 let emission = emit_pwm_channel(channel)
-                emission.id = id.clone()
-                emissions.push(emission)
+                record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
@@ -95,8 +95,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             esp32gorge.core.Component.AdcChannel(channel) => {
                 let id = channel.id.clone()
                 let emission = emit_adc_channel(channel, runtime)
-                emission.id = id.clone()
-                emissions.push(emission)
+                record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
@@ -104,8 +103,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             esp32gorge.core.Component.Ws2812(strip) => {
                 let id = strip.id.clone()
                 let emission = emit_ws2812_channel(strip, runtime)
-                emission.id = id.clone()
-                emissions.push(emission)
+                record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
@@ -113,8 +111,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             esp32gorge.core.Component.Wifi(wifi) => {
                 let id = wifi.id.clone()
                 let emission = emit_wifi_component(wifi, ir.policy.chip)
-                emission.id = id.clone()
-                emissions.push(emission)
+                record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)

@@ -33,7 +33,7 @@ run *ARGS:
     blood run esp32gorge.cli.main -- {{ARGS}}
 
 test:
-    blood test
+    ESP32GORGE_REPO_ROOT="{{justfile_directory()}}" blood test
 
 lint:
     blood lint
