@@ -356,7 +356,7 @@ test "resolves ili9341 spi display with dc, rst, and size" {
 # peripherals
 <spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
 # devices
-<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" width="320" height="240" />
+<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" width="240" height="240" />
 # services
 "#
     let outcome = resolve_source(src, SubstitutionMap.new())?
@@ -372,7 +372,7 @@ test "resolves ili9341 spi display with dc, rst, and size" {
             assert device.cs == Option.Some(7u8)
             assert device.dc == Option.Some(5u8)
             assert device.rst == Option.Some(4u8)
-            assert device.width == Option.Some(320u16)
+            assert device.width == Option.Some(240u16)
             assert device.height == Option.Some(240u16)
         }
         _ => {
@@ -431,6 +431,30 @@ test "rejects an out-of-range ili9341 size" {
     let outcome = resolve_source(src, SubstitutionMap.new())?
     let diags = outcome.1
     assert diag_has(diags, ResolveErrorKind.InvalidValue)
+
+    let tall = r#"# esp32gorge
+<project name="lcd" chip="esp32c3" runtime="blocking" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+# devices
+<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" height="400" />
+# services
+"#
+    let outcome2 = resolve_source(tall, SubstitutionMap.new())?
+    assert diag_has(outcome2.1, ResolveErrorKind.InvalidValue)
+}
+
+test "rejects ili9341 on async runtime because mipidsi is blocking only" {
+    let src = r#"# esp32gorge
+<project name="lcd" chip="esp32c3" runtime="async" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+# devices
+<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    assert diag_has(outcome.1, ResolveErrorKind.UnsupportedDriverMode)
 }
 
 test "resolves uart bus and rejects a second device" {

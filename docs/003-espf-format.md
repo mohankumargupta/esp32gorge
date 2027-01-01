@@ -392,13 +392,16 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
 - `id`, `bus`, `cs`, and `dc` are required. `rst` is optional: when absent the
   driver uses the software reset command.
 - `width` and `height` are optional panel sizes (default `240` x `320`, max
-  `320` x `480`). The pin attributes are claimed exclusively like any other pin.
-- The device is exposed on `Context` as the field `ctx.<id>` with `init(&delay)`,
-  `set_window(x0, y0, x1, y1)`, `fill(color)`, `draw_pixel(x, y, color)`,
-  `width()`, and `height()`. Colors are 16-bit RGB565 values.
-- The driver is emitted as a raw module `src/drivers/ili9341.rs` that talks to
-  the bus directly. It supports both blocking and async runtimes, and both
-  exclusive and shared SPI buses, so it adds no driver crate.
+  `240` x `320`). The pin attributes are claimed exclusively like any other pin.
+- The device uses the `mipidsi` crate (model `ILI9341Rgb565`) and is exposed on
+  `Context` as the field `ctx.<id>` of type `mipidsi::Display`. The display is
+  initialized during startup. Use the `embedded-graphics` `DrawTarget` API
+  (`clear`, `fill_solid`, `set_pixel`, `size`) with `Rgb565` colors. The
+  generated `Cargo.toml` includes `mipidsi` and `embedded-graphics`.
+- The driver is blocking only, matching `mipidsi`. It supports exclusive and
+  shared SPI buses. An exclusive bus is wrapped in an `ExclusiveDevice` with
+  the `cs` pin; a shared bus uses a `RefCellDevice`. A 512-byte static buffer is
+  allocated per display for batched pixel writes.
 
 ### 2.10 Bus Drivers (`# devices`)
 
@@ -424,13 +427,13 @@ devices use a chip-select pin with `cs`:
   `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`; BQ27220 accepts `0x55`).
 - `cs` claims an exclusive pin. An SPI bus may have more than one device, each
   with its own `cs` pin. A UART bus may have only one device.
-- A device requires a driver that supports the project runtime. SHT31 is
-  blocking only, BQ27220 is async only, and TMP102, ADS1115, TMP123, and
-  MH-Z19B support both.
-- Each I2C device adds its driver crate to the generated `Cargo.toml`, plus
-  shared-bus wrapper crates when a bus is shared. TMP123 is a raw SPI driver and
-  MH-Z19B is a raw UART driver: the generated `Context` talks to them over
-  `esp-hal` SPI and UART, so they add no crate.
+- A device requires a driver that supports the project runtime. SHT31 and
+  ILI9341 are blocking only, BQ27220 is async only, and TMP102, ADS1115,
+  TMP123, and MH-Z19B support both.
+- Each I2C or display device adds its driver crate to the generated
+  `Cargo.toml`, plus shared-bus wrapper crates when a bus is shared. TMP123 is a
+  raw SPI driver and MH-Z19B is a raw UART driver: the generated `Context`
+  talks to them over `esp-hal` SPI and UART, so they add no crate.
 - The device is exposed on `Context` as the field `ctx.<id>`. TMP123 exposes
   `read_temperature()` (`f32`) and `read_raw()` (`u16`). MH-Z19B exposes
   `read_co2()` (`u16`, ppm).

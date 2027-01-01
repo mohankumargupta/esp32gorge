@@ -106,7 +106,7 @@ pub const DRIVER_CONTRACTS: Vec<DriverContract> = [
         bus: BusKind.Spi,
         addresses: [],
         blocking: true,
-        async: true,
+        async: false,
         requires_cs: true,
         requires_dc: true,
         optional_rst: true,

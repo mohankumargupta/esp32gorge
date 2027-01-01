@@ -175,13 +175,13 @@ pub fn resolve_device_element(
             let width_text = optional_attr(el, "width", subs)
             if width_text is .Some(value) {
                 let parsed = parse_u32_digits(value)
-                if parsed is .Some(number) && number >= 1u32 && number <= 320u32 {
+                if parsed is .Some(number) && number >= 1u32 && number <= 240u32 {
                     width_px = number.to_u16()
                 } else {
                     Ledger.emit_error(
                         el.span,
                         ResolveErrorKind.InvalidValue,
-                        "width '${value}' must be a number from 1 to 320",
+                        "width '${value}' must be a number from 1 to 240",
                     )
                     extra_ok = false
                 }
@@ -189,13 +189,13 @@ pub fn resolve_device_element(
             let height_text = optional_attr(el, "height", subs)
             if height_text is .Some(value) {
                 let parsed = parse_u32_digits(value)
-                if parsed is .Some(number) && number >= 1u32 && number <= 480u32 {
+                if parsed is .Some(number) && number >= 1u32 && number <= 320u32 {
                     height_px = number.to_u16()
                 } else {
                     Ledger.emit_error(
                         el.span,
                         ResolveErrorKind.InvalidValue,
-                        "height '${value}' must be a number from 1 to 480",
+                        "height '${value}' must be a number from 1 to 320",
                     )
                     extra_ok = false
                 }

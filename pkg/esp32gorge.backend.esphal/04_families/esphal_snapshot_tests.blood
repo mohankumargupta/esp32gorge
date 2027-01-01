@@ -1044,8 +1044,26 @@ const ILI9341_SPI_SRC: str = r#"# esp32gorge
 # services
 "#
 
-const ILI9341_ASYNC_SRC: str = r#"# esp32gorge
-<project name="ili9341_async" chip="esp32c3" runtime="async" />
+test "ili9341 blocking snapshot emits mipidsi display on exclusive spi" {
+    let artifacts = lower(resolve_src(ILI9341_SPI_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("static __gorge_lcd_buf: static_cell::StaticCell<[u8; 512]> = static_cell::StaticCell::new();")
+    assert platform.contains("let __gorge_lcd_di = mipidsi::interface::SpiInterface::new(embedded_hal_bus::spi::ExclusiveDevice::new_no_delay(__gorge_spi2, Output::new(peripherals.GPIO7, Level::High, OutputConfig::default())).unwrap(), Output::new(peripherals.GPIO5, Level::Low, OutputConfig::default()), __gorge_lcd_buf.init([0u8; 512]));")
+    assert platform.contains("let mut __gorge_lcd_delay = esp_hal::delay::Delay::new();")
+    assert platform.contains("let __gorge_lcd = mipidsi::Builder::new(mipidsi::models::ILI9341Rgb565, __gorge_lcd_di).display_size(240, 320).reset_pin(Output::new(peripherals.GPIO4, Level::High, OutputConfig::default())).init(&mut __gorge_lcd_delay).unwrap();")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("/// From `.espf.txt`: `<ili9341 id=\"lcd\" bus=\"$$spi2\" cs=\"gpio7\" dc=\"gpio5\" rst=\"gpio4\" width=\"240\" height=\"320\" />`")
+    assert ctx.contains("pub lcd: mipidsi::Display<mipidsi::interface::SpiInterface<'static, embedded_hal_bus::spi::ExclusiveDevice<esp_hal::spi::master::Spi<'static, esp_hal::Blocking>, esp_hal::gpio::Output<'static>, embedded_hal_bus::spi::NoDelay>, esp_hal::gpio::Output<'static>>, mipidsi::models::ILI9341Rgb565, esp_hal::gpio::Output<'static>>")
+    let cargo = generated(artifacts, "Cargo.toml")
+    assert cargo.contains("mipidsi = \"0.10.0\"")
+    assert cargo.contains("embedded-graphics = \"0.8.2\"")
+    assert cargo.contains("embedded-hal-bus = \"0.3.0\"")
+    assert cargo.contains("static_cell = \"2.1.1\"")
+}
+
+test "ili9341 snapshot without reset pin uses NoResetPin and default size" {
+    let src = r#"# esp32gorge
+<project name="ili9341_no_rst" chip="esp32c3" runtime="blocking" />
 <console output="uart" />
 # peripherals
 <spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
@@ -1053,36 +1071,27 @@ const ILI9341_ASYNC_SRC: str = r#"# esp32gorge
 <ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" />
 # services
 "#
-
-test "ili9341 blocking snapshot emits init and raw driver module" {
-    let artifacts = lower(resolve_src(ILI9341_SPI_SRC)?)?
+    let artifacts = lower(resolve_src(src)?)?
     let platform = generated(artifacts, "src/platform.rs")
-    assert platform.contains("use crate::drivers::ili9341::Ili9341;")
-    assert platform.contains("let mut __gorge_lcd = Ili9341::new(__gorge_spi2, Some(Output::new(peripherals.GPIO7, Level::High, OutputConfig::default())), Output::new(peripherals.GPIO5, Level::Low, OutputConfig::default()), Some(Output::new(peripherals.GPIO4, Level::High, OutputConfig::default())), 240, 320);")
-    assert platform.contains("let _ = __gorge_lcd.init(&crate::Delay::new());")
+    assert platform.contains("let __gorge_lcd = mipidsi::Builder::new(mipidsi::models::ILI9341Rgb565, __gorge_lcd_di).display_size(240, 320).init(&mut __gorge_lcd_delay).unwrap();")
     let ctx = generated(artifacts, "src/context.rs")
-    assert ctx.contains("/// From `.espf.txt`: `<ili9341 id=\"lcd\" bus=\"$$spi2\" cs=\"gpio7\" dc=\"gpio5\" rst=\"gpio4\" width=\"240\" height=\"320\" />`")
-    assert ctx.contains("pub lcd: crate::drivers::ili9341::Ili9341<esp_hal::spi::master::Spi<'static, esp_hal::Blocking>>")
-    assert generated(artifacts, "src/drivers/mod.rs") == "pub mod ili9341;\n"
-    let driver = generated(artifacts, "src/drivers/ili9341.rs")
-    assert driver.contains("pub trait Ili9341Bus")
-    assert driver.contains("pub fn fill(&mut self, color: u16)")
-    assert driver.contains("pub fn draw_pixel(&mut self, x: u16, y: u16, color: u16)")
-    assert driver.contains("0x2A")
-    assert driver.contains("0x2C")
-    assert generated(artifacts, "Cargo.toml").contains("embedded-hal-bus")
+    assert ctx.contains("mipidsi::models::ILI9341Rgb565, mipidsi::NoResetPin>")
 }
 
-test "ili9341 async snapshot emits async init and raw driver" {
-    let artifacts = lower(resolve_src(ILI9341_ASYNC_SRC)?)?
+test "ili9341 snapshot shares a bus with a chip-select RefCellDevice" {
+    let src = r#"# esp32gorge
+<project name="ili9341_shared" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="1MHz" />
+# devices
+<tmp123 id="temp" bus="$spi2" cs="gpio8" />
+<ili9341 id="lcd" bus="$spi2" cs="gpio7" dc="gpio5" />
+# services
+"#
+    let artifacts = lower(resolve_src(src)?)?
     let platform = generated(artifacts, "src/platform.rs")
-    assert platform.contains(".into_async()")
-    assert platform.contains("let mut __gorge_lcd = Ili9341::new(__gorge_spi2, Some(Output::new(peripherals.GPIO7, Level::High, OutputConfig::default())), Output::new(peripherals.GPIO5, Level::Low, OutputConfig::default()), None, 240, 320);")
-    assert platform.contains("let _ = __gorge_lcd.init(&crate::Delay::new()).await;")
+    assert platform.contains("let __gorge_lcd_di = mipidsi::interface::SpiInterface::new(embedded_hal_bus::spi::RefCellDevice::new(__gorge_spi2_bus, Output::new(peripherals.GPIO7, Level::High, OutputConfig::default()), esp_hal::delay::Delay::new()).unwrap(), Output::new(peripherals.GPIO5, Level::Low, OutputConfig::default()), __gorge_lcd_buf.init([0u8; 512]));")
     let ctx = generated(artifacts, "src/context.rs")
-    assert ctx.contains("pub lcd: crate::drivers::ili9341::Ili9341<esp_hal::spi::master::Spi<'static, esp_hal::Async>>")
-    let driver = generated(artifacts, "src/drivers/ili9341.rs")
-    assert driver.contains("pub async fn fill(&mut self, color: u16)")
-    assert driver.contains("embedded_hal_async::spi::SpiBus::write(self, data).await")
-    assert generated(artifacts, "Cargo.toml").contains("embassy-embedded-hal")
+    assert ctx.contains("mipidsi::interface::SpiInterface<'static, embedded_hal_bus::spi::RefCellDevice<'static, esp_hal::spi::master::Spi<'static, esp_hal::Blocking>, esp_hal::gpio::Output<'static>, esp_hal::delay::Delay>, esp_hal::gpio::Output<'static>>")
 }

@@ -29,7 +29,7 @@ test "driver contracts carry bus, addresses, and mode flags" {
     assert lcd.optional_rst
     assert lcd.has_size
     assert lcd.blocking
-    assert lcd.async
+    assert !lcd.async
     assert lcd.addresses == []
 }
 

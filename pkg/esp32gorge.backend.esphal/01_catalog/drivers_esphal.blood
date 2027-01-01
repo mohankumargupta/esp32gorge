@@ -49,8 +49,8 @@ pub const ESP_HAL_DRIVERS: Vec<EspHalDriverSpec> = [
     },
     EspHalDriverSpec {
         kind: esp32gorge.core.DriverKind.Ili9341,
-        crate_name: "",
-        version: "",
+        crate_name: "mipidsi",
+        version: "0.10.0",
         async_feature: "",
     },
 ]
