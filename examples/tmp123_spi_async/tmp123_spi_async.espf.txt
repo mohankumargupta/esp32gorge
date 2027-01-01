@@ -1,0 +1,18 @@
+====================
+TMP123 SPI ASYNC EXAMPLE
+====================
+
+# esp32gorge
+  <project name="tmp123_spi_async"
+           chip="esp32c3"
+           runtime="async" />
+  <esp-generate profile="async" />
+  <console output="uart" />
+
+# peripherals
+  <spi id="spi2" sclk="gpio6" mosi="gpio10" miso="gpio2" mode="0" frequency="1MHz" />
+
+# devices
+  <tmp123 id="temp" bus="$spi2" cs="gpio7" />
+
+# services

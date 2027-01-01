@@ -1,10 +1,10 @@
 # Driver manifest for crates.io embedded-hal drivers.
 #
 # Each entry describes a device tag that can be used in `# devices`:
-# - crate: crates.io crate name
+# - crate: crates.io crate name ("" for built-in raw bus drivers)
 # - version: version requirement written to the generated Cargo.toml
 # - bus: required bus trait ("i2c" or "spi")
-# - addresses: valid 7-bit I2C addresses (decimal)
+# - addresses: valid 7-bit I2C addresses (decimal); empty for SPI drivers
 # - blocking: whether the driver supports blocking embedded-hal
 # - async: whether the driver supports embedded-hal-async
 # - async_feature: Cargo feature that enables async support ("" if always async)
@@ -49,3 +49,14 @@ blocking = false
 async = true
 async_feature = ""
 init = "bq27220"
+
+# Raw SPI sensor: the generated Context talks to it directly, no driver crate.
+[drivers.tmp123]
+crate = ""
+version = ""
+bus = "spi"
+addresses = []
+blocking = true
+async = true
+async_feature = ""
+init = "tmp123"

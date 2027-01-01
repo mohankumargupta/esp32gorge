@@ -74,7 +74,7 @@ fn buses_json(plan: EspHalPlan) -> str {
             pins.push("${pin_sep}\"${pin.role}\":${pin.pin}")
         }
         pins.push("}")
-        json.push("${separator}{\"name\":\"${bus.name}\",\"kind\":\"${bus.kind}\",\"peripheral\":\"${bus.peripheral}\",\"rate\":${bus.rate},\"shared\":${shared},\"pins\":${pins}}")
+        json.push("${separator}{\"name\":\"${bus.name}\",\"kind\":\"${bus.kind}\",\"peripheral\":\"${bus.peripheral}\",\"rate\":${bus.rate},\"mode\":\"${bus.mode}\",\"shared\":${shared},\"pins\":${pins}}")
     }
     json.push("]")
     json
@@ -87,7 +87,7 @@ fn devices_json(plan: EspHalPlan) -> str {
         let separator = if first { "" } else { "," }
         first = false
         let shared = if device.shared { "true" } else { "false" }
-        json.push("${separator}{\"name\":\"${device.name}\",\"driver\":\"${device.driver}\",\"bus\":\"${device.bus}\",\"peripheral\":\"${device.peripheral}\",\"address\":${device.address},\"shared\":${shared}}")
+        json.push("${separator}{\"name\":\"${device.name}\",\"driver\":\"${device.driver}\",\"bus\":\"${device.bus}\",\"peripheral\":\"${device.peripheral}\",\"address\":${device.address},\"cs\":${device.cs},\"shared\":${shared}}")
     }
     json.push("]")
     json

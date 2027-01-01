@@ -180,12 +180,14 @@ fn shared_i2c_ir() -> esp32gorge.core.SystemIR {
                 kind: "tmp102",
                 bus: Option.Some("i2c0"),
                 address: Option.Some(0x48),
+                cs: Option.None,
             },
             esp32gorge.core.DeviceDecl {
                 id: "temp_b",
                 kind: "tmp102",
                 bus: Option.Some("i2c0"),
                 address: Option.Some(0x49),
+                cs: Option.None,
             },
         ],
         ..minimal_ir()
@@ -217,6 +219,7 @@ test "lowers buses, devices, and shared-bus dependencies" {
             bus: "i2c0",
             peripheral: "I2C0",
             address: 72,
+            cs: 0,
             shared: true,
         },
         DevicePlan {
@@ -227,6 +230,7 @@ test "lowers buses, devices, and shared-bus dependencies" {
             bus: "i2c0",
             peripheral: "I2C0",
             address: 73,
+            cs: 0,
             shared: true,
         },
     ]
@@ -297,12 +301,14 @@ test "adds an async feature only when the driver declares one" {
                 kind: "ads1115",
                 bus: Option.Some("i2c0"),
                 address: Option.Some(0x48),
+                cs: Option.None,
             },
             esp32gorge.core.DeviceDecl {
                 id: "gauge",
                 kind: "bq27220",
                 bus: Option.Some("i2c0"),
                 address: Option.Some(0x55),
+                cs: Option.None,
             },
         ],
         ..shared_i2c_ir()
@@ -325,6 +331,104 @@ test "adds an async feature only when the driver declares one" {
     ]
 }
 
+test "lowers a raw spi device without a driver crate dependency" {
+    let ir = esp32gorge.core.SystemIR {
+        resources: [
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 1 },
+                kind: esp32gorge.core.ResourceKind.Pin(6),
+            },
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 2 },
+                kind: esp32gorge.core.ResourceKind.Pin(10),
+            },
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 3 },
+                kind: esp32gorge.core.ResourceKind.Pin(2),
+            },
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 4 },
+                kind: esp32gorge.core.ResourceKind.Peripheral("SPI2"),
+            },
+            esp32gorge.core.ResourceDecl {
+                id: esp32gorge.core.ResourceId { value: 5 },
+                kind: esp32gorge.core.ResourceKind.Pin(7),
+            },
+        ],
+        uses: [
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 1 },
+                owner_id: "spi2",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 2 },
+                owner_id: "spi2",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 3 },
+                owner_id: "spi2",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 4 },
+                owner_id: "spi2",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 5 },
+                owner_id: "temp",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+            esp32gorge.core.ResourceUse {
+                resource_id: esp32gorge.core.ResourceId { value: 4 },
+                owner_id: "temp",
+                mode: esp32gorge.core.OwnershipMode.Exclusive,
+            },
+        ],
+        buses: [
+            esp32gorge.core.BusDecl {
+                id: "spi2",
+                kind: esp32gorge.core.BusKind.Spi,
+                peripheral: "SPI2",
+                rate: 1000000,
+                mode: Option.Some("0"),
+                pins: [
+                    esp32gorge.core.BusPin { role: "sclk", pin: 6 },
+                    esp32gorge.core.BusPin { role: "mosi", pin: 10 },
+                    esp32gorge.core.BusPin { role: "miso", pin: 2 },
+                ],
+            },
+        ],
+        devices: [
+            esp32gorge.core.DeviceDecl {
+                id: "temp",
+                kind: "tmp123",
+                bus: Option.Some("spi2"),
+                address: Option.None,
+                cs: Option.Some(7),
+            },
+        ],
+        ..minimal_ir()
+    }
+    let plan = lower_esp_hal(ir)
+    assert plan.devices == [
+        DevicePlan {
+            name: "temp",
+            driver: "tmp123",
+            crate_name: "",
+            version: "",
+            bus: "spi2",
+            peripheral: "SPI2",
+            address: 0,
+            cs: 7,
+            shared: false,
+        },
+    ]
+    assert plan.cargo_dependencies == []
+}
+
 test "marks a single-device bus as exclusive" {
     let plan = lower_esp_hal(esp32gorge.core.SystemIR {
         devices: [
@@ -333,6 +437,7 @@ test "marks a single-device bus as exclusive" {
                 kind: "tmp102",
                 bus: Option.Some("i2c0"),
                 address: Option.Some(0x48),
+                cs: Option.None,
             },
         ],
         ..shared_i2c_ir()

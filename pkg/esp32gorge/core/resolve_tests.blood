@@ -974,12 +974,14 @@ test "resolves tmp102 devices on a shared i2c bus" {
             kind: "tmp102",
             bus: Option.Some("i2c0"),
             address: Option.Some(0x48),
+            cs: Option.None,
         },
         DeviceDecl {
             id: "temp_b",
             kind: "tmp102",
             bus: Option.Some("i2c0"),
             address: Option.Some(0x49),
+            cs: Option.None,
         },
     ]
     assert ir.uses == [
@@ -1121,6 +1123,68 @@ test "enforces driver runtime support" {
         ResolveError { kind, .. } => kind
     }
     assert async_kind == ResolveErrorKind.InvalidValue
+}
+
+test "resolves a raw spi tmp123 device with a chip-select pin" {
+    let src = r#"# esp32gorge
+  <project name="thermo" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <spi id="spi2" sclk="gpio6" mosi="gpio10" miso="gpio2" mode="0" frequency="1MHz" />
+# devices
+  <tmp123 id="temp" bus="$spi2" cs="gpio7" />
+# services
+"#
+    let raw = parse(src)?
+    let ir = resolve(raw)?
+    assert ir.devices == [
+        DeviceDecl {
+            id: "temp",
+            kind: "tmp123",
+            bus: Option.Some("spi2"),
+            address: Option.None,
+            cs: Option.Some(7),
+        },
+    ]
+}
+
+test "rejects spi devices that miss a chip-select pin or share a bus" {
+    let no_cs = r#"# esp32gorge
+  <project name="thermo" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <spi id="spi2" sclk="gpio6" mosi="gpio10" miso="gpio2" mode="0" frequency="1MHz" />
+# devices
+  <tmp123 id="temp" bus="$spi2" />
+# services
+"#
+    let raw_no_cs = parse(no_cs)?
+    let no_cs_kind = try {
+        let _ = resolve(raw_no_cs)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert no_cs_kind == ResolveErrorKind.MissingAttribute
+
+    let two = r#"# esp32gorge
+  <project name="thermo" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <spi id="spi2" sclk="gpio6" mosi="gpio10" miso="gpio2" mode="0" frequency="1MHz" />
+# devices
+  <tmp123 id="temp_a" bus="$spi2" cs="gpio7" />
+  <tmp123 id="temp_b" bus="$spi2" cs="gpio3" />
+# services
+"#
+    let raw_two = parse(two)?
+    let two_kind = try {
+        let _ = resolve(raw_two)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert two_kind == ResolveErrorKind.InvalidValue
 }
 
 test "rejects a device claiming a pin already claimed by a bus" {

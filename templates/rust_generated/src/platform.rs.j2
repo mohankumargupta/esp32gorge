@@ -4,9 +4,10 @@ use esp_hal::clock::CpuClock;
 use esp_hal::timer::timg::TimerGroup;
 
 use crate::{app, Context};
-{% if gpio_handles | length > 0 %}
 #[allow(unused_imports)]
 use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+{% if devices | selectattr("driver", "eq", "tmp123") | length > 0 %}
+use crate::context::Tmp123;
 {% endif %}
 
 pub(crate) async fn run(spawner: Spawner) -> ! {
@@ -35,6 +36,20 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     static BUS_{{ bus.peripheral }}: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>> = static_cell::StaticCell::new();
     let {{ bus.name }}_bus = BUS_{{ bus.peripheral }}.init(embassy_sync::mutex::Mutex::new({{ bus.name }}));
 {% endif %}
+{% elif bus.kind == "spi" %}
+    let {{ bus.name }} = esp_hal::spi::master::Spi::new(
+        peripherals.{{ bus.peripheral }},
+        esp_hal::spi::master::Config::default()
+            .with_frequency(esp_hal::time::Rate::from_hz({{ bus.rate }}))
+            .with_mode(esp_hal::spi::Mode::_{{ bus.mode }}),
+    )
+    .unwrap()
+    .with_sck(peripherals.GPIO{{ bus.pins.sclk }})
+    .with_mosi(peripherals.GPIO{{ bus.pins.mosi }})
+{% if bus.pins.miso is defined %}
+    .with_miso(peripherals.GPIO{{ bus.pins.miso }})
+{% endif %}
+    .into_async();
 {% endif %}
 {% endfor %}
 {% for d in devices %}
@@ -45,6 +60,11 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     )
     .with_address({% if d.address == 68 %}sht31::prelude::DeviceAddr::AD0{% else %}sht31::prelude::DeviceAddr::AD1{% endif %})
     .with_unit(sht31::prelude::TemperatureUnit::Celsius);
+{% elif d.driver == "tmp123" %}
+    let {{ d.name }} = Tmp123::new(
+        {{ d.bus }},
+        Output::new(peripherals.GPIO{{ d.cs }}, Level::High, OutputConfig::default()),
+    );
 {% elif d.driver == "ads1115" %}
     let mut {{ d.name }} = embedded_ads111x::ADS111x::new(
         {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
@@ -83,9 +103,10 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
 use esp_hal::clock::CpuClock;
 
 use crate::{app, Context};
-{% if gpio_handles | length > 0 %}
 #[allow(unused_imports)]
 use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+{% if devices | selectattr("driver", "eq", "tmp123") | length > 0 %}
+use crate::context::Tmp123;
 {% endif %}
 
 pub(crate) fn run() -> ! {
@@ -110,6 +131,19 @@ pub(crate) fn run() -> ! {
     static BUS_{{ bus.peripheral }}: static_cell::StaticCell<core::cell::RefCell<esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();
     let {{ bus.name }}_bus = BUS_{{ bus.peripheral }}.init(core::cell::RefCell::new({{ bus.name }}));
 {% endif %}
+{% elif bus.kind == "spi" %}
+    let {{ bus.name }} = esp_hal::spi::master::Spi::new(
+        peripherals.{{ bus.peripheral }},
+        esp_hal::spi::master::Config::default()
+            .with_frequency(esp_hal::time::Rate::from_hz({{ bus.rate }}))
+            .with_mode(esp_hal::spi::Mode::_{{ bus.mode }}),
+    )
+    .unwrap()
+    .with_sck(peripherals.GPIO{{ bus.pins.sclk }})
+    .with_mosi(peripherals.GPIO{{ bus.pins.mosi }})
+{% if bus.pins.miso is defined %}
+    .with_miso(peripherals.GPIO{{ bus.pins.miso }})
+{% endif %};
 {% endif %}
 {% endfor %}
 {% for d in devices %}
@@ -120,6 +154,11 @@ pub(crate) fn run() -> ! {
     )
     .with_address({% if d.address == 68 %}sht31::prelude::DeviceAddr::AD0{% else %}sht31::prelude::DeviceAddr::AD1{% endif %})
     .with_unit(sht31::prelude::TemperatureUnit::Celsius);
+{% elif d.driver == "tmp123" %}
+    let {{ d.name }} = Tmp123::new(
+        {{ d.bus }},
+        Output::new(peripherals.GPIO{{ d.cs }}, Level::High, OutputConfig::default()),
+    );
 {% elif d.driver == "ads1115" %}
     let mut {{ d.name }} = embedded_ads111x::ADS111x::new(
         {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},

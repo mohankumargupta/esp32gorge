@@ -302,6 +302,7 @@ fn bus_ir_with_devices(device_count: u64, shared: bool) -> SystemIR {
             kind: "scd4x",
             bus: Option.Some("i2c0"),
             address: Option.Some(0x62),
+            cs: Option.None,
         })
         uses.push(ResourceUse {
             resource_id: rid(3),
@@ -360,6 +361,7 @@ test "rejects a device bound to an unknown bus" {
                 kind: "scd4x",
                 bus: Option.Some("i2c1"),
                 address: Option.Some(0x62),
+                cs: Option.None,
             },
         ],
         ..minimal_ir()

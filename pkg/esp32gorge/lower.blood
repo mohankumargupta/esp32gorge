@@ -49,6 +49,7 @@ pub struct DevicePlan {
     pub bus: str,
     pub peripheral: str,
     pub address: u64,
+    pub cs: u64,
     pub shared: bool,
 }
 
@@ -187,25 +188,32 @@ fn plan_devices(ir: esp32gorge.core.SystemIR) -> Vec<DevicePlan> {
     let devices: Vec<DevicePlan> = []
     for device in ir.devices {
         if device.bus is .Some(bus_id) {
-            if device.address is .Some(address) {
-                if esp32gorge.core.driver_spec(device.kind) is .Some(spec) {
-                    let peripheral = ""
-                    for bus in ir.buses {
-                        if bus.id == bus_id {
-                            peripheral = bus.peripheral.clone()
-                        }
+            if esp32gorge.core.driver_spec(device.kind) is .Some(spec) {
+                let peripheral = ""
+                for bus in ir.buses {
+                    if bus.id == bus_id {
+                        peripheral = bus.peripheral.clone()
                     }
-                    devices.push(DevicePlan {
-                        name: device.id.clone(),
-                        driver: device.kind.clone(),
-                        crate_name: spec.crate_name.clone(),
-                        version: spec.version.clone(),
-                        bus: bus_id.clone(),
-                        peripheral: peripheral,
-                        address: address,
-                        shared: devices_on_bus(ir, bus_id) > 1,
-                    })
                 }
+                let address: u64 = 0
+                if device.address is .Some(value) {
+                    address = value
+                }
+                let cs: u64 = 0
+                if device.cs is .Some(pin) {
+                    cs = pin.to_u64()
+                }
+                devices.push(DevicePlan {
+                    name: device.id.clone(),
+                    driver: device.kind.clone(),
+                    crate_name: spec.crate_name.clone(),
+                    version: spec.version.clone(),
+                    bus: bus_id.clone(),
+                    peripheral: peripheral,
+                    address: address,
+                    cs: cs,
+                    shared: devices_on_bus(ir, bus_id) > 1,
+                })
             }
         }
     }
@@ -248,7 +256,7 @@ fn plan_cargo_dependencies(
     }
     let crate_names: Vec<str> = []
     for device in devices {
-        if !crate_names.contains(device.crate_name) {
+        if !device.crate_name.is_empty() && !crate_names.contains(device.crate_name) {
             crate_names.push(device.crate_name.clone())
             let async_capable = false
             let async_feature = ""

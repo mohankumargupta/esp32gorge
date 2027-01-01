@@ -45,10 +45,58 @@ sht31::prelude::SHT31<sht31::prelude::SimpleSingleShot<esp_hal::delay::Delay>, {
 embedded_ads111x::ADS111x<{{ i2c_bus_type(d) }}>
 {% elif d.driver == "bq27220" -%}
 bq27220_async::Bq27220<{{ i2c_bus_type(d) }}>
+{% elif d.driver == "tmp123" -%}
+Tmp123<'static>
 {% else -%}
 tmp1x2::Tmp1x2<{{ i2c_bus_type(d) }}, tmp1x2::marker::mode::Continuous>
 {% endif -%}
 {% endmacro %}
+{% if devices | selectattr("driver", "eq", "tmp123") | length > 0 %}
+// Raw SPI temperature sensor (TMP121/TMP123): 16-bit word, bits 15..3 hold
+// the temperature as 13-bit two's complement at 0.0625 °C per count.
+pub struct Tmp123<'d> {
+    bus: esp_hal::spi::master::Spi<'d, {% if runtime == "embassy" %}esp_hal::Async{% else %}esp_hal::Blocking{% endif %}>,
+    cs: esp_hal::gpio::Output<'d>,
+}
+
+impl<'d> Tmp123<'d> {
+    pub(crate) fn new(
+        bus: esp_hal::spi::master::Spi<'d, {% if runtime == "embassy" %}esp_hal::Async{% else %}esp_hal::Blocking{% endif %}>,
+        cs: esp_hal::gpio::Output<'d>,
+    ) -> Self {
+        Self { bus, cs }
+    }
+{% if runtime == "embassy" %}
+    pub async fn read_raw(&mut self) -> Result<u16, esp_hal::spi::Error> {
+        self.cs.set_low();
+        let mut buf = [0u8; 2];
+        let result = self.bus.transfer_in_place_async(&mut buf).await;
+        self.cs.set_high();
+        result?;
+        Ok(u16::from_be_bytes(buf))
+    }
+
+    pub async fn read_temperature(&mut self) -> Result<f32, esp_hal::spi::Error> {
+        let word = self.read_raw().await?;
+        Ok((((word as i16) >> 3) as f32) * 0.0625)
+    }
+{% else %}
+    pub fn read_raw(&mut self) -> Result<u16, esp_hal::spi::Error> {
+        self.cs.set_low();
+        let mut buf = [0u8; 2];
+        let result = self.bus.read(&mut buf);
+        self.cs.set_high();
+        result?;
+        Ok(u16::from_be_bytes(buf))
+    }
+
+    pub fn read_temperature(&mut self) -> Result<f32, esp_hal::spi::Error> {
+        let word = self.read_raw()?;
+        Ok((((word as i16) >> 3) as f32) * 0.0625)
+    }
+{% endif %}
+}
+{% endif %}
 
 pub struct Context {
     delay: Delay,

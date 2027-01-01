@@ -150,13 +150,14 @@ test "serializes buses and devices into template JSON" {
                 bus: "i2c0",
                 peripheral: "I2C0",
                 address: 72,
+                cs: 0,
                 shared: true,
             },
         ],
         ..sample_plan()
     }
-    assert buses_json(plan) == "[{\"name\":\"i2c0\",\"kind\":\"i2c\",\"peripheral\":\"I2C0\",\"rate\":400000,\"shared\":true,\"pins\":{\"sda\":6,\"scl\":7}}]"
-    assert devices_json(plan) == "[{\"name\":\"temp_a\",\"driver\":\"tmp102\",\"bus\":\"i2c0\",\"peripheral\":\"I2C0\",\"address\":72,\"shared\":true}]"
+    assert buses_json(plan) == "[{\"name\":\"i2c0\",\"kind\":\"i2c\",\"peripheral\":\"I2C0\",\"rate\":400000,\"mode\":\"\",\"shared\":true,\"pins\":{\"sda\":6,\"scl\":7}}]"
+    assert devices_json(plan) == "[{\"name\":\"temp_a\",\"driver\":\"tmp102\",\"bus\":\"i2c0\",\"peripheral\":\"I2C0\",\"address\":72,\"cs\":0,\"shared\":true}]"
 }
 
 test "serializes gpio handles into template JSON" {

@@ -107,6 +107,7 @@ pub struct DeviceDecl {
     pub kind: str,
     pub bus: Option<str>,
     pub address: Option<u64>,
+    pub cs: Option<u8>,
 }
 
 fn count_devices_on_bus(ir: SystemIR, bus_id: str) -> u64 {

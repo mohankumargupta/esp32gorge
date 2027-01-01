@@ -652,16 +652,16 @@ fn find_resource_id(resources: Vec<ResourceDecl>, kind: ResourceKind) -> Option<
     Option.None
 }
 
-// Resolve a driver device from the manifest (for example <tmp102>).
+// Resolve a driver device from the manifest (for example <tmp102>). I2C
+// devices take an `address`; SPI devices take a chip-select pin with `cs`.
 fn resolve_bus_device(
     el: RawElement,
     execution: ExecutionModel,
     buses: Vec<BusDecl>,
+    mut resources: Vec<ResourceDecl>,
+    mut uses: Vec<ResourceUse>,
     mut devices: Vec<DeviceDecl>,
 ) fails { ResolveError } {
-    check_attributes(el, ["id", "bus", "address"])?
-    let id = required_attr(el, "id")?
-    check_handle_name(id, el.at, el.tag)?
     let Option.Some(spec) = driver_spec(el.tag) else {
         fail ResolveError {
             kind: ResolveErrorKind.UnknownElement,
@@ -669,6 +669,14 @@ fn resolve_bus_device(
             detail: "unknown device driver <${el.tag}>",
         }
     }
+    let allowed: Vec<str> = if spec.bus == "spi" {
+        ["id", "bus", "cs"]
+    } else {
+        ["id", "bus", "address"]
+    }
+    check_attributes(el, allowed)?
+    let id = required_attr(el, "id")?
+    check_handle_name(id, el.at, el.tag)?
     if execution == ExecutionModel.Blocking && !spec.blocking_support {
         fail ResolveError {
             kind: ResolveErrorKind.InvalidValue,
@@ -707,20 +715,29 @@ fn resolve_bus_device(
             detail: "<${el.tag}> requires a '${spec.bus}' bus but '${bus_ref}' is a '${bus_kind}' bus",
         }
     }
-    let address_text = required_attr(el, "address")?
-    let address = parse_address(address_text, el.at, el.tag)?
-    if !driver_accepts_address(el.tag, address) {
-        fail ResolveError {
-            kind: ResolveErrorKind.InvalidValue,
-            at: el.at,
-            detail: "address '${address_text}' on <${el.tag}> is not valid for this driver",
+    let address: Option<u64> = Option.None
+    let cs: Option<u8> = Option.None
+    if spec.bus == "spi" {
+        let cs_pin = claim_pin_attr(el, "cs", id, mut resources, mut uses)?
+        cs = Option.Some(cs_pin)
+    } else {
+        let address_text = required_attr(el, "address")?
+        let parsed = parse_address(address_text, el.at, el.tag)?
+        if !driver_accepts_address(el.tag, parsed) {
+            fail ResolveError {
+                kind: ResolveErrorKind.InvalidValue,
+                at: el.at,
+                detail: "address '${address_text}' on <${el.tag}> is not valid for this driver",
+            }
         }
+        address = Option.Some(parsed)
     }
     devices.push(DeviceDecl {
         id: id,
         kind: el.tag.clone(),
         bus: Option.Some(bus_id),
-        address: Option.Some(address),
+        address: address,
+        cs: cs,
     })
 }
 
@@ -1164,7 +1181,7 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
         } else if el.tag == "gpio" {
             resolve_raw_gpio(el, mut resources, mut uses, mut handles)?
         } else if driver_exists(el.tag) {
-            resolve_bus_device(el, execution, buses, mut devices)?
+            resolve_bus_device(el, execution, buses, mut resources, mut uses, mut devices)?
         } else {
             fail ResolveError {
                 kind: ResolveErrorKind.UnknownElement,
@@ -1173,6 +1190,16 @@ pub fn resolve(raw: RawESP32Project) -> SystemIR fails { ResolveError } {
             }
         }
         d_i = d_i + 1
+    }
+
+    for bus in buses {
+        if bus.kind == BusKind.Spi && count_devices_on_list(devices, bus.id) > 1 {
+            fail ResolveError {
+                kind: ResolveErrorKind.InvalidValue,
+                at: raw.sections[devices_idx].at,
+                detail: "SPI bus '${bus.id}' supports one device in this version",
+            }
+        }
     }
 
     add_device_bus_uses(devices, buses, resources, mut uses)
