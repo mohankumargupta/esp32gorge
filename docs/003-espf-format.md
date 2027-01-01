@@ -91,7 +91,7 @@ A section header is a line containing `#`, optional horizontal whitespace
 |---|---|
 | `# esp32gorge` | Project identity, execution model, console/diagnostic policies, and toolchain escape hatches. |
 | `# peripherals` | On-chip hardware blocks and buses. Currently supports `<i2c>`, `<spi>`, and `<uart>`; `<wifi>`, … are planned. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
-| `# devices` | Drivers bound to buses or pins. Currently supports `<led>`, `<button>`, the raw `<gpio>` escape hatch, manifest-backed I2C drivers such as `<tmp102>`, and the raw SPI `<tmp123>`; `<ili9341>`, `<scd4x>`, … are planned. |
+| `# devices` | Drivers bound to buses or pins. Currently supports `<led>`, `<button>`, the raw `<gpio>` escape hatch, manifest-backed I2C drivers such as `<tmp102>`, the raw SPI `<tmp123>`, and the raw UART `<mhz19b>`; `<ili9341>`, `<scd4x>`, … are planned. |
 | `# services` | Higher-level software built atop devices/radios (`<wifi_station>`, `<http_client>`, `<ntp>`, …). *(M2+)* |
 
 ### Elements
@@ -308,7 +308,7 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`, `
 - `<uart id="uart1" tx="gpio20" rx="gpio21" baud_rate="9600" />` — `id`, `tx`, `rx`, and `baud_rate` are required.
 - Frequencies accept `Hz`, `kHz`, or `MHz` suffixes. Pin attributes follow the same `gpioN` rules.
 - Two buses cannot claim the same pin or the same hardware peripheral block.
-- A bus with one device is owned exclusively; a bus with two or more devices is shared. The backend lowers shared I2C buses to `embedded-hal-bus` (`RefCellDevice`) for blocking or `embassy-embedded-hal` (`Mutex` + `I2cDevice`) for async. Shared SPI buses use the same wrappers with `RefCellDevice` or `SpiDevice` and a chip-select pin per device. UART bus devices are not lowered yet.
+- A bus with one device is owned exclusively; a bus with two or more devices is shared. The backend lowers shared I2C buses to `embedded-hal-bus` (`RefCellDevice`) for blocking or `embassy-embedded-hal` (`Mutex` + `I2cDevice`) for async. Shared SPI buses use the same wrappers with `RefCellDevice` or `SpiDevice` and a chip-select pin per device. A UART bus holds only one device; a second device on the same UART fails Stage 2.
 
 #### Manifest-backed drivers *(in `# devices`)*
 
@@ -321,15 +321,16 @@ Devices from [`data/drivers/manifest.toml`](../data/drivers/manifest.toml) are b
 <ads1115 id="adc" bus="$i2c0" address="0x48" />
 <bq27220 id="gauge" bus="$i2c0" address="0x55" />
 <tmp123 id="temp" bus="$spi2" cs="gpio7" />
+<mhz19b id="co2" bus="$uart1" />
 ```
 
-- `id` and `bus` are required. Add `address` for I2C drivers, or `cs` (a `gpioN` pin) for SPI drivers.
+- `id` and `bus` are required. Add `address` for I2C drivers, or `cs` (a `gpioN` pin) for SPI drivers. UART drivers take no extra attribute.
 - `bus` must reference a bus in `# peripherals` whose kind matches the driver manifest.
 - `address` must be valid for the driver (TMP102 and ADS1115 accept `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`; BQ27220 accepts `0x55`).
-- `cs` claims an exclusive pin. An SPI bus may have more than one device, each with its own `cs` pin.
-- A device requires a driver that supports the project runtime. SHT31 is blocking only, BQ27220 is async only, and TMP102, ADS1115, and TMP123 support both.
-- Each I2C device adds its driver crate to the generated `Cargo.toml`, plus shared-bus wrapper crates when a bus is shared. TMP123 is a raw SPI driver: the generated `Context` talks to it over `esp-hal` SPI, so it adds no crate.
-- The device is exposed on `Context` as `ctx.<id>()`. TMP123 exposes `read_temperature()` (`f32`) and `read_raw()` (`u16`).
+- `cs` claims an exclusive pin. An SPI bus may have more than one device, each with its own `cs` pin. A UART bus may have only one device.
+- A device requires a driver that supports the project runtime. SHT31 is blocking only, BQ27220 is async only, and TMP102, ADS1115, TMP123, and MH-Z19B support both.
+- Each I2C device adds its driver crate to the generated `Cargo.toml`, plus shared-bus wrapper crates when a bus is shared. TMP123 is a raw SPI driver and MH-Z19B is a raw UART driver: the generated `Context` talks to them over `esp-hal` SPI and UART, so they add no crate.
+- The device is exposed on `Context` as `ctx.<id>()`. TMP123 exposes `read_temperature()` (`f32`) and `read_raw()` (`u16`). MH-Z19B exposes `read_co2()` (`u16`, ppm).
 
 #### `<led>` and `<button>` *(in `# devices`)*
 - `id` *(required)* — unique Rust-safe identifier; also names the generated

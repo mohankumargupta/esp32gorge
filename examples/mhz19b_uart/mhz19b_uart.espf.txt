@@ -1,0 +1,18 @@
+====================
+MHZ19B UART EXAMPLE
+====================
+
+# esp32gorge
+  <project name="mhz19b_uart"
+           chip="esp32c3"
+           runtime="blocking" />
+  <esp-generate profile="minimal" />
+  <console output="uart" />
+
+# peripherals
+  <uart id="uart1" tx="gpio4" rx="gpio5" baud_rate="9600" />
+
+# devices
+  <mhz19b id="co2" bus="$uart1" />
+
+# services

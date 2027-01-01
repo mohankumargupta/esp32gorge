@@ -60,3 +60,14 @@ blocking = true
 async = true
 async_feature = ""
 init = "tmp123"
+
+# Raw UART sensor: the generated Context talks to it directly, no driver crate.
+[drivers.mhz19b]
+crate = ""
+version = ""
+bus = "uart"
+addresses = []
+blocking = true
+async = true
+async_feature = ""
+init = "mhz19b"

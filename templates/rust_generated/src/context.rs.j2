@@ -50,6 +50,8 @@ embedded_ads111x::ADS111x<{{ i2c_bus_type(d) }}>
 bq27220_async::Bq27220<{{ i2c_bus_type(d) }}>
 {% elif d.driver == "tmp123" -%}
 Tmp123<{{ tmp123_bus_type(d) }}>
+{% elif d.driver == "mhz19b" -%}
+Mhz19b
 {% else -%}
 tmp1x2::Tmp1x2<{{ i2c_bus_type(d) }}, tmp1x2::marker::mode::Continuous>
 {% endif -%}
@@ -143,6 +145,82 @@ impl<B: Tmp123Bus> Tmp123<B> {
     pub fn read_temperature(&mut self) -> Result<f32, B::Error> {
         let word = self.read_raw()?;
         Ok((((word as i16) >> 3) as f32) * 0.0625)
+    }
+{% endif %}
+}
+{% endif %}
+{% if devices | selectattr("driver", "eq", "mhz19b") | length > 0 %}
+{% if runtime == "embassy" %}
+{% set mhz19b_uart_type = "esp_hal::uart::Uart<'static, esp_hal::Async>" %}
+{% else %}
+{% set mhz19b_uart_type = "esp_hal::uart::Uart<'static, esp_hal::Blocking>" %}
+{% endif %}
+// Raw UART CO2 sensor (MH-Z19B): 9600 baud 8N1, send a 9-byte read command
+// and read a 9-byte frame with the concentration in ppm.
+#[derive(Debug)]
+pub enum Mhz19bError {
+    Tx(esp_hal::uart::TxError),
+    Rx(esp_hal::uart::RxError),
+    Frame,
+}
+
+pub struct Mhz19b {
+    uart: {{ mhz19b_uart_type }},
+}
+
+impl Mhz19b {
+    const READ_CO2: [u8; 9] = [0xFF, 0x01, 0x86, 0x00, 0x00, 0x00, 0x00, 0x00, 0x79];
+
+    pub(crate) fn new(uart: {{ mhz19b_uart_type }}) -> Self {
+        Self { uart }
+    }
+
+    fn checksum(frame: &[u8]) -> u8 {
+        let mut sum: u8 = 0;
+        let mut i = 1usize;
+        while i < 8 {
+            sum = sum.wrapping_add(frame[i]);
+            i += 1;
+        }
+        0u8.wrapping_sub(sum)
+    }
+
+    fn parse(frame: &[u8]) -> Result<u16, Mhz19bError> {
+        if frame[0] != 0xFF || frame[1] != 0x86 || frame[8] != Self::checksum(frame) {
+            return Err(Mhz19bError::Frame);
+        }
+        Ok(u16::from_be_bytes([frame[2], frame[3]]))
+    }
+{% if runtime == "embassy" %}
+    pub async fn read_co2(&mut self) -> Result<u16, Mhz19bError> {
+        let mut sent = 0usize;
+        while sent < Self::READ_CO2.len() {
+            let n = self.uart.write_async(&Self::READ_CO2[sent..]).await.map_err(Mhz19bError::Tx)?;
+            sent += n;
+        }
+        self.uart.flush_async().await.map_err(Mhz19bError::Tx)?;
+        let mut frame = [0u8; 9];
+        let mut got = 0usize;
+        while got < frame.len() {
+            let n = self.uart.read_async(&mut frame[got..]).await.map_err(Mhz19bError::Rx)?;
+            got += n;
+        }
+        Self::parse(&frame)
+    }
+{% else %}
+    pub fn read_co2(&mut self) -> Result<u16, Mhz19bError> {
+        let mut sent = 0usize;
+        while sent < Self::READ_CO2.len() {
+            let n = self.uart.write(&Self::READ_CO2[sent..]).map_err(Mhz19bError::Tx)?;
+            sent += n;
+        }
+        let mut frame = [0u8; 9];
+        let mut got = 0usize;
+        while got < frame.len() {
+            let n = self.uart.read(&mut frame[got..]).map_err(Mhz19bError::Rx)?;
+            got += n;
+        }
+        Self::parse(&frame)
     }
 {% endif %}
 }

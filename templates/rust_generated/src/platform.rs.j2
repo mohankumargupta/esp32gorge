@@ -9,6 +9,9 @@ use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
 {% if devices | selectattr("driver", "eq", "tmp123") | length > 0 %}
 use crate::context::Tmp123;
 {% endif %}
+{% if devices | selectattr("driver", "eq", "mhz19b") | length > 0 %}
+use crate::context::Mhz19b;
+{% endif %}
 
 pub(crate) async fn run(spawner: Spawner) -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
@@ -54,6 +57,15 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
     static BUS_{{ bus.peripheral }}: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::spi::master::Spi<'static, esp_hal::Async>>> = static_cell::StaticCell::new();
     let {{ bus.name }}_bus = BUS_{{ bus.peripheral }}.init(embassy_sync::mutex::Mutex::new({{ bus.name }}));
 {% endif %}
+{% elif bus.kind == "uart" %}
+    let {{ bus.name }} = esp_hal::uart::Uart::new(
+        peripherals.{{ bus.peripheral }},
+        esp_hal::uart::Config::default().with_baudrate({{ bus.rate }}),
+    )
+    .unwrap()
+    .with_tx(peripherals.GPIO{{ bus.pins.tx }})
+    .with_rx(peripherals.GPIO{{ bus.pins.rx }})
+    .into_async();
 {% endif %}
 {% endfor %}
 {% for d in devices %}
@@ -79,6 +91,8 @@ pub(crate) async fn run(spawner: Spawner) -> ! {
         Some(Output::new(peripherals.GPIO{{ d.cs }}, Level::High, OutputConfig::default())),
     );
 {% endif %}
+{% elif d.driver == "mhz19b" %}
+    let {{ d.name }} = Mhz19b::new({{ d.bus }});
 {% elif d.driver == "ads1115" %}
     let mut {{ d.name }} = embedded_ads111x::ADS111x::new(
         {% if d.shared %}embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},
@@ -122,6 +136,9 @@ use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
 {% if devices | selectattr("driver", "eq", "tmp123") | length > 0 %}
 use crate::context::Tmp123;
 {% endif %}
+{% if devices | selectattr("driver", "eq", "mhz19b") | length > 0 %}
+use crate::context::Mhz19b;
+{% endif %}
 
 pub(crate) fn run() -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
@@ -162,6 +179,14 @@ pub(crate) fn run() -> ! {
     static BUS_{{ bus.peripheral }}: static_cell::StaticCell<core::cell::RefCell<esp_hal::spi::master::Spi<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();
     let {{ bus.name }}_bus = BUS_{{ bus.peripheral }}.init(core::cell::RefCell::new({{ bus.name }}));
 {% endif %}
+{% elif bus.kind == "uart" %}
+    let {{ bus.name }} = esp_hal::uart::Uart::new(
+        peripherals.{{ bus.peripheral }},
+        esp_hal::uart::Config::default().with_baudrate({{ bus.rate }}),
+    )
+    .unwrap()
+    .with_tx(peripherals.GPIO{{ bus.pins.tx }})
+    .with_rx(peripherals.GPIO{{ bus.pins.rx }});
 {% endif %}
 {% endfor %}
 {% for d in devices %}
@@ -188,6 +213,8 @@ pub(crate) fn run() -> ! {
         Some(Output::new(peripherals.GPIO{{ d.cs }}, Level::High, OutputConfig::default())),
     );
 {% endif %}
+{% elif d.driver == "mhz19b" %}
+    let {{ d.name }} = Mhz19b::new({{ d.bus }});
 {% elif d.driver == "ads1115" %}
     let mut {{ d.name }} = embedded_ads111x::ADS111x::new(
         {% if d.shared %}embedded_hal_bus::i2c::RefCellDevice::new({{ d.bus }}_bus){% else %}{{ d.bus }}{% endif %},

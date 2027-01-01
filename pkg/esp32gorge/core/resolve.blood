@@ -671,6 +671,8 @@ fn resolve_bus_device(
     }
     let allowed: Vec<str> = if spec.bus == "spi" {
         ["id", "bus", "cs"]
+    } else if spec.bus == "uart" {
+        ["id", "bus"]
     } else {
         ["id", "bus", "address"]
     }
@@ -715,12 +717,19 @@ fn resolve_bus_device(
             detail: "<${el.tag}> requires a '${spec.bus}' bus but '${bus_ref}' is a '${bus_kind}' bus",
         }
     }
+    if bus.kind == BusKind.Uart && count_devices_on_list(devices, bus_id) > 0 {
+        fail ResolveError {
+            kind: ResolveErrorKind.InvalidValue,
+            at: el.at,
+            detail: "UART bus '${bus_id}' supports only one device",
+        }
+    }
     let address: Option<u64> = Option.None
     let cs: Option<u8> = Option.None
     if spec.bus == "spi" {
         let cs_pin = claim_pin_attr(el, "cs", id, mut resources, mut uses)?
         cs = Option.Some(cs_pin)
-    } else {
+    } else if spec.bus == "i2c" {
         let address_text = required_attr(el, "address")?
         let parsed = parse_address(address_text, el.at, el.tag)?
         if !driver_accepts_address(el.tag, parsed) {

@@ -71,4 +71,15 @@ const DRIVER_SPECS: Vec<DriverSpec> = [
         async_feature: "",
         init: "tmp123",
     },
+    DriverSpec {
+        name: "mhz19b",
+        crate_name: "",
+        version: "",
+        bus: "uart",
+        addresses: [],
+        blocking_support: true,
+        async_support: true,
+        async_feature: "",
+        init: "mhz19b",
+    },
 ]

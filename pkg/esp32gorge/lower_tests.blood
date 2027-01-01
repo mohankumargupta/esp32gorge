@@ -475,6 +475,63 @@ test "lowers a shared spi bus with wrapper crates" {
     ]
 }
 
+test "lowers a raw uart device without a driver crate dependency" {
+    let ir = esp32gorge.core.SystemIR {
+        buses: [
+            esp32gorge.core.BusDecl {
+                id: "uart1",
+                kind: esp32gorge.core.BusKind.Uart,
+                peripheral: "UART1",
+                rate: 9600,
+                mode: Option.None,
+                pins: [
+                    esp32gorge.core.BusPin { role: "tx", pin: 4 },
+                    esp32gorge.core.BusPin { role: "rx", pin: 5 },
+                ],
+            },
+        ],
+        devices: [
+            esp32gorge.core.DeviceDecl {
+                id: "co2",
+                kind: "mhz19b",
+                bus: Option.Some("uart1"),
+                address: Option.None,
+                cs: Option.None,
+            },
+        ],
+        ..minimal_ir()
+    }
+    let plan = lower_esp_hal(ir)
+    assert plan.buses == [
+        BusPlan {
+            name: "uart1",
+            kind: "uart",
+            peripheral: "UART1",
+            rate: 9600,
+            mode: "",
+            pins: [
+                BusPinPlan { role: "tx", pin: 4 },
+                BusPinPlan { role: "rx", pin: 5 },
+            ],
+            shared: false,
+        },
+    ]
+    assert plan.devices == [
+        DevicePlan {
+            name: "co2",
+            driver: "mhz19b",
+            crate_name: "",
+            version: "",
+            bus: "uart1",
+            peripheral: "UART1",
+            address: 0,
+            cs: 0,
+            shared: false,
+        },
+    ]
+    assert plan.cargo_dependencies == []
+}
+
 test "marks a single-device bus as exclusive" {
     let plan = lower_esp_hal(esp32gorge.core.SystemIR {
         devices: [

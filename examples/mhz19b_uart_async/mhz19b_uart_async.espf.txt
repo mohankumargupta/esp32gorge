@@ -1,0 +1,18 @@
+====================
+MHZ19B UART ASYNC EXAMPLE
+====================
+
+# esp32gorge
+  <project name="mhz19b_uart_async"
+           chip="esp32c3"
+           runtime="async" />
+  <esp-generate profile="async" />
+  <console output="uart" />
+
+# peripherals
+  <uart id="uart1" tx="gpio4" rx="gpio5" baud_rate="9600" />
+
+# devices
+  <mhz19b id="co2" bus="$uart1" />
+
+# services

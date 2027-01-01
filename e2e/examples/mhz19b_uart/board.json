@@ -1,0 +1,8 @@
+{
+  "parts": {
+    "co2": {
+      "module": "../../parts/mhz19b.wasm",
+      "pins": { "TX": 5, "RX": 4 }
+    }
+  }
+}

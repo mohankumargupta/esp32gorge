@@ -1212,6 +1212,50 @@ test "resolves two spi devices sharing one bus" {
     assert exclusive == 2
 }
 
+test "resolves a raw uart mhz19b device" {
+    let src = r#"# esp32gorge
+  <project name="co2" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <uart id="uart1" tx="gpio4" rx="gpio5" baud_rate="9600" />
+# devices
+  <mhz19b id="co2" bus="$uart1" />
+# services
+"#
+    let raw = parse(src)?
+    let ir = resolve(raw)?
+    assert ir.devices == [
+        DeviceDecl {
+            id: "co2",
+            kind: "mhz19b",
+            bus: Option.Some("uart1"),
+            address: Option.None,
+            cs: Option.None,
+        },
+    ]
+}
+
+test "rejects two uart devices on one bus" {
+    let src = r#"# esp32gorge
+  <project name="co2" chip="esp32c3" runtime="blocking" />
+  <esp-generate profile="minimal" />
+# peripherals
+  <uart id="uart1" tx="gpio4" rx="gpio5" baud_rate="9600" />
+# devices
+  <mhz19b id="co2_a" bus="$uart1" />
+  <mhz19b id="co2_b" bus="$uart1" />
+# services
+"#
+    let raw = parse(src)?
+    let kind = try {
+        let _ = resolve(raw)?
+        ResolveErrorKind.UnknownElement
+    } catch {
+        ResolveError { kind, .. } => kind
+    }
+    assert kind == ResolveErrorKind.InvalidValue
+}
+
 test "rejects a device claiming a pin already claimed by a bus" {
     let src = r#"# esp32gorge
   <project name="buses" chip="esp32c3" runtime="blocking" />
