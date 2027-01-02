@@ -15,7 +15,7 @@ fn parse_bus_index(id: str, prefix: str) -> Option<u8> {
     parse_u8_digits(rest)
 }
 
-fn claim_bus_identity(
+pub fn claim_bus_identity(
     el: RawElement,
     subs: SubstitutionMap,
     ir: SystemIR,
@@ -48,7 +48,7 @@ fn claim_bus_identity(
     Option.None
 }
 
-fn claim_bus_block(
+pub fn claim_bus_block(
     mut board: ChipBoard,
     el: RawElement,
     kind: BlockKind,

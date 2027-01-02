@@ -12,6 +12,7 @@ pub enum BlockKind {
     Uart,
     I2c,
     Spi,
+    I2s,
     Ledc,
     Dma,
 }
@@ -47,7 +48,8 @@ pub struct ChipCapabilities {
     pub peripheral_blocks: Vec<PeripheralBlock>,
     pub ledc_timers: u8,
     pub ledc_channels: u8,
-    pub rmt_channels: u8,
+    pub rmt_tx_channels: u8,
+    pub rmt_rx_channels: u8,
     pub supports_psram: bool,
 }
 
@@ -310,6 +312,7 @@ const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Uart, index: 1 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.I2c, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Spi, index: 2 } },
+            PeripheralBlock { id: PeripheralId { kind: BlockKind.I2s, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Ledc, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Dma, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Dma, index: 1 } },
@@ -317,7 +320,8 @@ const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
         ],
         ledc_timers: 4,
         ledc_channels: 6,
-        rmt_channels: 2,
+        rmt_tx_channels: 2,
+        rmt_rx_channels: 2,
         supports_psram: false,
     },
     ChipCapabilities {
@@ -640,6 +644,7 @@ const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Uart, index: 1 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.I2c, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Spi, index: 2 } },
+            PeripheralBlock { id: PeripheralId { kind: BlockKind.I2s, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Ledc, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Dma, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Dma, index: 1 } },
@@ -647,7 +652,8 @@ const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
         ],
         ledc_timers: 4,
         ledc_channels: 6,
-        rmt_channels: 2,
+        rmt_tx_channels: 2,
+        rmt_rx_channels: 2,
         supports_psram: false,
     },
     ChipCapabilities {
@@ -1113,6 +1119,7 @@ const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
             PeripheralBlock { id: PeripheralId { kind: BlockKind.I2c, index: 1 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Spi, index: 2 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Spi, index: 3 } },
+            PeripheralBlock { id: PeripheralId { kind: BlockKind.I2s, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Ledc, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Dma, index: 0 } },
             PeripheralBlock { id: PeripheralId { kind: BlockKind.Dma, index: 1 } },
@@ -1120,7 +1127,8 @@ const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
         ],
         ledc_timers: 4,
         ledc_channels: 8,
-        rmt_channels: 4,
+        rmt_tx_channels: 4,
+        rmt_rx_channels: 4,
         supports_psram: true,
     },
 ]

@@ -55,6 +55,8 @@ pub fn remediation(kind: ResolveErrorKind) -> str {
         ResolveErrorKind.InvalidAddress => "use a valid address from the driver contract",
         ResolveErrorKind.UnsupportedDriverMode => "change the runtime or choose a driver that supports this mode",
         ResolveErrorKind.UartBusFull => "connect only one device to a UART bus",
+        ResolveErrorKind.I2sBusFull => "connect only one ES8311 codec to an I2S bus",
+        ResolveErrorKind.I2cBusConflict => "give the ES8311 its own exclusive I2C bus for control",
         ResolveErrorKind.UnknownTimer => "declare the LEDC timer in # peripherals and reference it with $$id",
         ResolveErrorKind.WifiRequiresAsync => "set <project runtime=\"async\"> and <memory alloc=\"true\" /> for Wi-Fi",
         ResolveErrorKind.WifiRequiresAlloc => "add <memory alloc=\"true\" /> for Wi-Fi, or remove <wifi>",

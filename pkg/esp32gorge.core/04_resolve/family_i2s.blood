@@ -1,0 +1,72 @@
+namespace esp32gorge.core
+
+// Resolves `<i2s id="i2s0" bclk="gpio4" ws="gpio5" dout="gpio10" din="gpio3"
+// sample_rate="16kHz" />` I2S master buses. The bus claims its hardware block,
+// an output-capable BCLK/WS/DOUT pin set, optional DIN/MCLK pins, and one DMA
+// channel for the peripheral's TX/RX streams.
+
+pub fn resolve_i2s_element(
+    el: RawElement,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let bclk = claim_pin_attr(mut board, el, "bclk", PinCap.Output, subs)
+    let ws = claim_pin_attr(mut board, el, "ws", PinCap.Output, subs)
+    let dout = claim_pin_attr(mut board, el, "dout", PinCap.Output, subs)
+    let din = claim_optional_pin_attr(mut board, el, "din", PinCap.Input, subs)
+    let mclk = claim_optional_pin_attr(mut board, el, "mclk", PinCap.Output, subs)
+
+    let ident = claim_bus_identity(el, subs, ir, "i2s", "i2s")
+    let .Some(pair) = ident else { return }
+    let name = pair.0
+    let index = pair.1
+
+    let block = claim_bus_block(mut board, el, BlockKind.I2s, index)
+    let .Some(bus_ref) = block else { return }
+    let .Some(bclk_pin) = bclk else { return }
+    let .Some(ws_pin) = ws else { return }
+    let .Some(dout_pin) = dout else { return }
+
+    let sample_rate_hz: u32 = 16000u32
+    let rate_text = optional_attr(el, "sample_rate", subs)
+    if rate_text is .Some(text) {
+        let parsed = parse_frequency_hz(text)
+        let .Some(hz) = parsed else {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidValue,
+                "sample_rate '${text}' must be a frequency like '16kHz' or '44100Hz'",
+            )
+            return
+        }
+        if hz == 0u32 {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidValue,
+                "sample_rate must be greater than zero",
+            )
+            return
+        }
+        sample_rate_hz = hz
+    }
+
+    let maybe_dma = board.claim_dma(el.span)
+    let .Some(dma_token) = maybe_dma else { return }
+    let dma_channel = DmaToken.take(move dma_token)
+
+    let component = I2sBusComponent {
+        id: name.clone(),
+        bus: bus_ref,
+        bclk: bclk_pin,
+        ws: ws_pin,
+        dout: dout_pin,
+        din: din,
+        mclk: mclk,
+        sample_rate_hz: sample_rate_hz,
+        dma_channel: dma_channel,
+        span: el.span,
+    }
+    let node = ir.push_component(Component.I2sBus(component))
+    ir.add_export(name, node, ExportKind.I2sBus, el.span)
+}

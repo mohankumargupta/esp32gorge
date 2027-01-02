@@ -66,6 +66,14 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 dag.add_edge(anchor, node)
                 comp_nodes.push(node)
             }
+            esp32gorge.core.Component.I2sBus(bus) => {
+                let id = bus.id.clone()
+                let emission = emit_i2s_bus(bus, runtime)
+                record_emission(mut emissions, mut emission, id)
+                let node = dag.add_node(InitStage.BusOrTimer, id)
+                dag.add_edge(anchor, node)
+                comp_nodes.push(node)
+            }
             esp32gorge.core.Component.BusDevice(device) => {
                 let shared = ir.bus_device_count(device.bus_id) > 1u64
                 let id = device.id.clone()
@@ -119,6 +127,17 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             esp32gorge.core.Component.Ws2812(strip) => {
                 let id = strip.id.clone()
                 let emission = emit_ws2812_channel(strip, runtime)
+                record_emission(mut emissions, mut emission, id)
+                let node = dag.add_node(InitStage.DeviceOrChannel, id)
+                dag.add_edge(anchor, node)
+                comp_nodes.push(node)
+            }
+            esp32gorge.core.Component.Es8311(codec) => {
+                let id = codec.id.clone()
+                let bus_id = codec.bus_id.clone()
+                let maybe_bus = ir.find_i2s_bus(bus_id)
+                let .Some(i2s_bus) = maybe_bus else { fail esp32gorge.core.LowerError.UnsupportedComponent }
+                let emission = emit_es8311_device(codec, i2s_bus, runtime)
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)

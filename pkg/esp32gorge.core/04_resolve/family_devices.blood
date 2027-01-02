@@ -29,6 +29,7 @@ fn block_kind_name(kind: BlockKind) -> str {
         BlockKind.I2c => "i2c",
         BlockKind.Spi => "spi",
         BlockKind.Uart => "uart",
+        BlockKind.I2s => "i2s",
         BlockKind.Ledc => "ledc",
         BlockKind.Dma => "dma",
     }

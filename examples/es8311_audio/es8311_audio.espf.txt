@@ -1,0 +1,30 @@
+====================
+ES8311 AUDIO CODEC EXAMPLE
+====================
+
+# esp32gorge
+  <project name="es8311_audio"
+           chip="esp32c3"
+           runtime="blocking" />
+  <console output="uart" />
+
+# peripherals
+  <i2c id="i2c0"
+       sda="gpio6"
+       scl="gpio7"
+       frequency="400kHz" />
+  <i2s id="i2s0"
+       bclk="gpio4"
+       ws="gpio5"
+       dout="gpio10"
+       din="gpio3"
+       sample_rate="16kHz" />
+
+# devices
+  <es8311 id="codec"
+          bus="$i2s0"
+          i2c="$i2c0"
+          address="0x18"
+          pa="gpio1" />
+
+# services

@@ -19,6 +19,16 @@ fn take_dma(move maybe: Option<DmaToken>) -> Option<u8> {
     Option.Some(DmaToken.take(move token))
 }
 
+fn take_rmt_tx(move maybe: Option<RmtTxChannelToken>) -> Option<u8> {
+    let .Some(token) = move maybe else { return Option.None }
+    Option.Some(RmtTxChannelToken.take(move token))
+}
+
+fn take_rmt_rx(move maybe: Option<RmtRxChannelToken>) -> Option<u8> {
+    let .Some(token) = move maybe else { return Option.None }
+    Option.Some(RmtRxChannelToken.take(move token))
+}
+
 fn take_channel(move maybe: Option<ChannelToken>) -> Option<u8> {
     let .Some(token) = move maybe else { return Option.None }
     Option.Some(ChannelToken.take(move token))
@@ -166,4 +176,22 @@ test "rejects a split that exceeds LEDC resources and an unknown chip" {
     ledger_store_release(move store)
     assert ChipBoard.new("esp32c2").is_none()
     assert ChipBoard.new("esp32s3").is_some()
+}
+
+test "claims RMT transmit and receive channels independently" {
+    let board = ChipBoard.new("esp32c3").get()?
+    let store = ledger_store_new()
+    provide { LedgerCollect(store) } {
+        assert take_rmt_tx(board.claim_rmt_tx_channel(span(60))) == Option.Some(0u8)
+        assert take_rmt_rx(board.claim_rmt_rx_channel(span(61))) == Option.Some(0u8)
+        assert take_rmt_tx(board.claim_rmt_tx_channel(span(62))) == Option.Some(1u8)
+        assert take_rmt_rx(board.claim_rmt_rx_channel(span(63))) == Option.Some(1u8)
+        assert take_rmt_tx(board.claim_rmt_tx_channel(span(64))).is_none()
+        assert take_rmt_rx(board.claim_rmt_rx_channel(span(65))).is_none()
+        let diags = LedgerRead.diagnostics()
+        assert diags.len() == 2
+        assert diags[0].kind == Option.Some(ResolveErrorKind.ChannelExhausted)
+        assert diags[1].kind == Option.Some(ResolveErrorKind.ChannelExhausted)
+    }
+    ledger_store_release(move store)
 }

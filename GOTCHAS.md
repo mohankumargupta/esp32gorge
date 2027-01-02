@@ -33,6 +33,31 @@ Notes about pitfalls found while adding devices and running tests.
 - The display needs a 512-byte `StaticCell` buffer and a DC pin.
   `rst` is optional; without it the type uses `mipidsi::NoResetPin`.
 
+## ES8311 Audio Codec
+
+- ES8311 uses a dedicated family (`Component.Es8311`, `family_es8311.blood`,
+  `emit_es8311.blood`), not `data/drivers.toml`, because it needs two buses
+  (`$i2s0` and `$i2c0`) and optional `pa` pin.
+- The I2S bus format is fixed: TDM Philips, 16-bit stereo slots
+  (`Data16Channel16`, `Channels::STEREO`), signal loopback so TX and RX share
+  BCLK/WS, default sample rate 16 kHz.
+- ES8311 requires an exclusive I2C bus (`I2cBusConflict` otherwise), and one
+  I2S bus holds only one codec (`I2sBusFull`).
+- Generated driver API: `play(&[i16])` duplicates mono samples into left/right
+  stereo slots; `record(&mut [i16])` extracts the left channel. `set_volume(f32)`
+  uses half-dB steps where `0.0` maps to register `0xBF` (0 dB).
+- `DmaTxBuf`/`DmaRxBuf` are created with `dma_tx_buffer!(2048)` /
+  `dma_rx_buffer!(2048)` per codec and stored back after each transfer. Do not
+  swap these for stream-buffer macros without checking static descriptor reuse.
+- The virtual part `e2e/parts/es8311.wasm` reports `playing=true` only after a
+  full 100 ms level window, and reports `level-dbfs=-99` before that. In e2e
+  tests, wait for a second `es8311 playing` log before checking `part codec
+  state`.
+- `part codec input set:tone-hz=880` makes its microphone emit a -12 dBFS test
+  tone in place of host audio; `0` turns the tone off.
+- Pin `gpio8` is a strapping pin on esp32c3 (resolver warning). Use a
+  non-strapping pin such as `gpio1` for `pa` in examples.
+
 ## Virtual OLED E2E (`e2e/examples/ssd1306_i2c`)
 
 - The virtual part `e2e/parts/ssd1306.wasm` uses SCL=GPIO6 and SDA=GPIO5.

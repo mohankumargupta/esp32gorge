@@ -1,0 +1,170 @@
+namespace esp32gorge.core
+
+// Resolves `<es8311 id="codec" bus="$i2s0" i2c="$i2c0" address="0x18"
+// pa="gpio8" />` audio codecs. The codec needs an I2S data bus and an
+// exclusive I2C control bus for its register interface. The two buses are
+// linked with dependency edges so both initialize before the codec.
+
+pub fn resolve_es8311_element(
+    el: RawElement,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    let id = claim_element_id(el, subs, ir)
+    let .Some(name) = id else { return }
+
+    let bus_text = required_attr(el, "bus", subs)
+    let .Some(bus_ref_text) = bus_text else { return }
+    let bus_name = parse_ref_name(bus_ref_text)
+    let .Some(ref_name) = bus_name else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "bus must be a reference like '$$i2s0', not '${bus_ref_text}'",
+        )
+        return
+    }
+    let found_i2s = ir.find_i2s_bus(ref_name)
+    let .Some(i2s_bus) = found_i2s else {
+        if ir.find_bus(ref_name) is .Some(_other) {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.BusKindMismatch,
+                "<es8311> requires an i2s bus, but '${ref_name}' is not an I2S bus",
+            )
+        } else {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.UnknownBus,
+                "I2S bus '${bus_ref_text}' is not declared in # peripherals with <i2s>",
+            )
+        }
+        return
+    }
+    let i2s_id = i2s_bus.id.clone()
+    let i2s_node = ir.find_node(i2s_id)
+    let .Some(i2s_parent) = i2s_node else { return }
+
+    let i2c_text = required_attr(el, "i2c", subs)
+    let .Some(i2c_ref_text) = i2c_text else { return }
+    let i2c_name = parse_ref_name(i2c_ref_text)
+    let .Some(i2c_ref) = i2c_name else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.InvalidValue,
+            "i2c must be a reference like '$$i2c0', not '${i2c_ref_text}'",
+        )
+        return
+    }
+    let found_i2c = ir.find_bus(i2c_ref)
+    let .Some(i2c_bus) = found_i2c else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.UnknownBus,
+            "I2C bus '${i2c_ref_text}' is not declared in # peripherals with <i2c>",
+        )
+        return
+    }
+    if i2c_bus.bus.kind != BlockKind.I2c {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.BusKindMismatch,
+            "<es8311> control bus must be an I2C bus, but '${i2c_ref}' is not an I2C bus",
+        )
+        return
+    }
+    let i2c_id = i2c_bus.id.clone()
+    let i2c_node = ir.find_node(i2c_id)
+    let .Some(i2c_parent) = i2c_node else { return }
+
+    let address: u8 = 24u8
+    let addr_text = optional_attr(el, "address", subs)
+    if addr_text is .Some(text) {
+        let parsed = parse_u8_number(text)
+        let .Some(value) = parsed else {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidAddress,
+                "address '${text}' must be decimal or 0x-prefixed hex",
+            )
+            return
+        }
+        if value != 24u8 && value != 25u8 {
+            Ledger.emit_error(
+                el.span,
+                ResolveErrorKind.InvalidAddress,
+                "address '${text}' is not valid for <es8311>; use 0x18 or 0x19",
+            )
+            return
+        }
+        address = value
+    }
+
+    let pa = claim_optional_pin_attr(mut board, el, "pa", PinCap.Output, subs)
+
+    let component = Es8311Component {
+        id: name.clone(),
+        bus_id: i2s_id,
+        i2c_id: i2c_id,
+        address: address,
+        pa: pa,
+        span: el.span,
+    }
+    let node = ir.push_component(Component.Es8311(component))
+    ir.add_edge(node, i2s_parent)
+    ir.add_edge(node, i2c_parent)
+    ir.add_export(name, node, ExportKind.Es8311, el.span)
+}
+
+// Cross-device validation that needs the complete component list: an ES8311
+// owns its I2C control bus exclusively, and an I2S bus holds one codec.
+pub fn validate_codec_buses(ir: SystemIR) needs { Ledger } {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.Es8311(codec) => {
+                let i2c_users: u64 = 0
+                let i2s_codecs: u64 = 0
+                let j: u64 = 0
+                while j < ir.components.len() {
+                    let other = ir.components[j].clone()
+                    match other {
+                        Component.BusDevice(device) => {
+                            if device.bus_id == codec.i2c_id {
+                                i2c_users = i2c_users + 1
+                            }
+                        }
+                        Component.Es8311(other_codec) => {
+                            if other_codec.i2c_id == codec.i2c_id {
+                                i2c_users = i2c_users + 1
+                            }
+                            if other_codec.bus_id == codec.bus_id {
+                                i2s_codecs = i2s_codecs + 1
+                            }
+                        }
+                        _ => {}
+                    }
+                    j = j + 1
+                }
+                if i2c_users > 1u64 {
+                    Ledger.emit_error(
+                        codec.span,
+                        ResolveErrorKind.I2cBusConflict,
+                        "I2C bus '${codec.i2c_id}' is shared; <es8311> needs an exclusive I2C bus for control",
+                    )
+                }
+                if i2s_codecs > 1u64 {
+                    Ledger.emit_error(
+                        codec.span,
+                        ResolveErrorKind.I2sBusFull,
+                        "I2S bus '${codec.bus_id}' already has an <es8311> codec; an I2S bus holds only one",
+                    )
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+}

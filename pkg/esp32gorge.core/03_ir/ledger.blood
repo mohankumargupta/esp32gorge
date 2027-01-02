@@ -38,6 +38,8 @@ pub enum ResolveErrorKind {
     InvalidAddress,
     UnsupportedDriverMode,
     UartBusFull,
+    I2sBusFull,
+    I2cBusConflict,
     UnknownTimer,
     WifiRequiresAsync,
     WifiRequiresAlloc,

@@ -156,6 +156,30 @@ pub struct Ws2812Component {
 }
 
 @derive(std.Eq, std.Show)
+pub struct I2sBusComponent {
+    pub id: str,
+    pub bus: BusRef,
+    pub bclk: u8,
+    pub ws: u8,
+    pub dout: u8,
+    pub din: Option<u8>,
+    pub mclk: Option<u8>,
+    pub sample_rate_hz: u32,
+    pub dma_channel: u8,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Es8311Component {
+    pub id: str,
+    pub bus_id: str,
+    pub i2c_id: str,
+    pub address: u8,
+    pub pa: Option<u8>,
+    pub span: SpanId,
+}
+
+@derive(std.Eq, std.Show)
 pub struct WifiComponent {
     pub id: str,
     pub ssid: str,
@@ -179,6 +203,7 @@ pub enum Component {
     I2cBus(BusComponent),
     SpiBus(BusComponent),
     UartBus(BusComponent),
+    I2sBus(I2sBusComponent),
     BusDevice(BusDeviceComponent),
     PwmTimer(PwmTimerComponent),
     PwmChannel(PwmChannelComponent),
@@ -186,6 +211,7 @@ pub enum Component {
     OneWireBus(OneWireBusComponent),
     Ds18b20(Ds18b20Component),
     Ws2812(Ws2812Component),
+    Es8311(Es8311Component),
     Wifi(WifiComponent),
     Ntp(NtpComponent),
 }
@@ -202,6 +228,7 @@ pub enum ExportKind {
     I2cBus,
     SpiBus,
     UartBus,
+    I2sBus,
     BusDevice,
     PwmTimer,
     PwmChannel,
@@ -209,6 +236,7 @@ pub enum ExportKind {
     OneWireBus,
     Ds18b20,
     Ws2812,
+    Es8311,
     Wifi,
     Ntp,
 }
@@ -274,6 +302,7 @@ fn component_id(comp: Component) -> str {
         Component.I2cBus(bus) => bus.id.clone(),
         Component.SpiBus(bus) => bus.id.clone(),
         Component.UartBus(bus) => bus.id.clone(),
+        Component.I2sBus(bus) => bus.id.clone(),
         Component.BusDevice(device) => device.id.clone(),
         Component.PwmTimer(timer) => timer.id.clone(),
         Component.PwmChannel(channel) => channel.id.clone(),
@@ -281,6 +310,7 @@ fn component_id(comp: Component) -> str {
         Component.OneWireBus(bus) => bus.id.clone(),
         Component.Ds18b20(sensor) => sensor.id.clone(),
         Component.Ws2812(strip) => strip.id.clone(),
+        Component.Es8311(codec) => codec.id.clone(),
         Component.Wifi(wifi) => wifi.id.clone(),
         Component.Ntp(ntp) => ntp.id.clone(),
     }
@@ -331,6 +361,23 @@ pub fn SystemIR.find_bus(ir: SystemIR, id: str) -> Option<BusComponent> {
                 }
             }
             Component.UartBus(bus) => {
+                if bus.id == id {
+                    return Option.Some(bus)
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn SystemIR.find_i2s_bus(ir: SystemIR, id: str) -> Option<I2sBusComponent> {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.I2sBus(bus) => {
                 if bus.id == id {
                     return Option.Some(bus)
                 }

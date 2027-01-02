@@ -1071,3 +1071,92 @@ test "rejects psram without alloc, on unsupported chip, and with bad values" {
     let outcome4 = resolve_source(no_psram, SubstitutionMap.new())?
     assert diag_has(outcome4.1, ResolveErrorKind.InvalidValue)
 }
+
+test "resolves i2s bus and es8311 codec with edges" {
+    let src = r#"# esp32gorge
+<project name="es8311" chip="esp32c3" runtime="blocking" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+<i2s id="i2s0" bclk="gpio4" ws="gpio5" dout="gpio10" din="gpio3" sample_rate="16kHz" />
+# devices
+<es8311 id="codec" bus="$i2s0" i2c="$i2c0" address="0x18" pa="gpio1" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 3
+    assert ir.exports.len() == 3
+    assert ir.exports[0].kind == ExportKind.I2cBus
+    assert ir.exports[1].kind == ExportKind.I2sBus
+    assert ir.exports[2].kind == ExportKind.Es8311
+    assert ir.edges.len() == 2
+    assert ir.edges[0].from == NodeId { id: 2u32 }
+    assert ir.edges[0].to == NodeId { id: 1u32 }
+    assert ir.edges[1].from == NodeId { id: 2u32 }
+    assert ir.edges[1].to == NodeId { id: 0u32 }
+    let i2s_comp = ir.components[1].clone()
+    match i2s_comp {
+        Component.I2sBus(bus) => {
+            assert bus.id == "i2s0"
+            assert bus.bus == BusRef { kind: BlockKind.I2s, index: 0u8 }
+            assert bus.bclk == 4u8
+            assert bus.ws == 5u8
+            assert bus.dout == 10u8
+            assert bus.din == Option.Some(3u8)
+            assert bus.mclk == Option.None
+            assert bus.sample_rate_hz == 16000u32
+            assert bus.dma_channel == 0u8
+        }
+        _ => { assert false }
+    }
+    let codec_comp = ir.components[2].clone()
+    match codec_comp {
+        Component.Es8311(codec) => {
+            assert codec.id == "codec"
+            assert codec.bus_id == "i2s0"
+            assert codec.i2c_id == "i2c0"
+            assert codec.address == 24u8
+            assert codec.pa == Option.Some(1u8)
+        }
+        _ => { assert false }
+    }
+}
+
+test "rejects shared i2c and second codec on one i2s bus" {
+    let src = r#"# esp32gorge
+<project name="bad_codec" chip="esp32c3" runtime="blocking" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+<i2s id="i2s0" bclk="gpio4" ws="gpio5" dout="gpio10" din="gpio3" />
+# devices
+<tmp102 id="temp" bus="$i2c0" address="0x48" />
+<es8311 id="codec" bus="$i2s0" i2c="$i2c0" address="0x18" pa="gpio1" />
+<es8311 id="codec2" bus="$i2s0" i2c="$i2c0" address="0x19" pa="gpio2" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.I2cBusConflict)
+    assert diag_has(diags, ResolveErrorKind.I2sBusFull)
+}
+
+test "rejects invalid es8311 buses and addresses" {
+    let src = r#"# esp32gorge
+<project name="bad_codec_attrs" chip="esp32c3" runtime="blocking" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+<i2s id="i2s0" bclk="gpio4" ws="gpio5" dout="gpio10" />
+# devices
+<es8311 id="bad_addr" bus="$i2s0" i2c="$i2c0" address="0x20" />
+<es8311 id="bad_bus" bus="$i2c0" i2c="$i2c0" />
+<es8311 id="missing_i2c" bus="$i2s0" i2c="$nope" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.InvalidAddress)
+    assert diag_has(diags, ResolveErrorKind.BusKindMismatch)
+    assert diag_has(diags, ResolveErrorKind.UnknownBus)
+}

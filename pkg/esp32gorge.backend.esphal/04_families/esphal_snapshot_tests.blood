@@ -1168,3 +1168,51 @@ test "psram snapshot emits explicit size and mode config" {
     let platform = generated(artifacts, "src/platform.rs")
     assert platform.contains("esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram, esp_hal::psram::PsramConfig { mode: esp_hal::psram::PsramMode::OctalSpi, size: esp_hal::psram::PsramSize::Size(8 * 1024 * 1024), ..Default::default() });")
 }
+
+const ES8311_SRC: str = r#"# esp32gorge
+<project name="es8311_audio" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+<i2s id="i2s0" bclk="gpio4" ws="gpio5" dout="gpio10" din="gpio3" sample_rate="16kHz" />
+# devices
+<es8311 id="codec" bus="$i2s0" i2c="$i2c0" address="0x18" pa="gpio1" />
+# services
+"#
+
+test "es8311 blocking snapshot emits i2s, dma buffers, and driver module" {
+    let artifacts = lower(resolve_src(ES8311_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("let __gorge_i2s0 = esp_hal::i2s::master::I2s::new(peripherals.I2S0, peripherals.DMA_CH0, esp_hal::i2s::master::TdmConfig::new_tdm_philips().with_signal_loopback(true).with_sample_rate(esp_hal::time::Rate::from_hz(16000)).with_data_format(esp_hal::i2s::master::DataFormat::Data16Channel16).with_channels(esp_hal::i2s::master::Channels::STEREO)).unwrap();")
+    assert platform.contains("let __gorge_codec_tx = __gorge_i2s0.i2s_tx.with_bclk(peripherals.GPIO4).with_ws(peripherals.GPIO5).with_dout(peripherals.GPIO10).build();")
+    assert platform.contains("let __gorge_codec_tx_buf = esp_hal::dma_tx_buffer!(2048).unwrap();")
+    assert platform.contains("let __gorge_codec_rx = __gorge_i2s0.i2s_rx.with_din(peripherals.GPIO3).build();")
+    assert platform.contains("let __gorge_codec_rx_buf = esp_hal::dma_rx_buffer!(2048).unwrap();")
+    assert platform.contains("let __gorge_codec = crate::drivers::es8311::Es8311_codec::new(__gorge_i2c0, __gorge_codec_tx, __gorge_codec_tx_buf, Some(__gorge_codec_rx), Some(__gorge_codec_rx_buf), Some(Output::new(peripherals.GPIO1, Level::High, OutputConfig::default()))).unwrap();")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("/// From `.espf.txt`: `<es8311 id=\"codec\" bus=\"$$i2s0\" i2c=\"$$i2c0\" address=\"24\" pa=\"gpio1\" />`")
+    assert ctx.contains("pub codec: crate::drivers::es8311::Es8311_codec")
+    assert generated(artifacts, "src/drivers/mod.rs") == "pub mod es8311;\n"
+    let driver = generated(artifacts, "src/drivers/es8311.rs")
+    assert driver.contains("pub struct Es8311_codec")
+    assert driver.contains("pub fn play(&mut self, samples: &[i16])")
+    assert driver.contains("pub fn record(&mut self, samples: &mut [i16])")
+    assert driver.contains("pub fn set_volume(&mut self, volume_db: f32)")
+    assert driver.contains("self.i2c.write(Self::ADDRESS, &[reg, value]).map_err")
+    assert driver.contains("transfer.wait();")
+    assert !driver.contains("write_async")
+}
+
+test "es8311 async snapshot awaits i2c, i2s, and transfers" {
+    let src = ES8311_SRC.replace("runtime=\"blocking\"", "runtime=\"async\"")
+    let artifacts = lower(resolve_src(src)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("with_channels(esp_hal::i2s::master::Channels::STEREO)).unwrap().into_async();")
+    assert platform.contains("Some(Output::new(peripherals.GPIO1, Level::High, OutputConfig::default()))).await.unwrap();")
+    let driver = generated(artifacts, "src/drivers/es8311.rs")
+    assert driver.contains("pub async fn play(&mut self, samples: &[i16])")
+    assert driver.contains("pub async fn record(&mut self, samples: &mut [i16])")
+    assert driver.contains("self.i2c.write_async(Self::ADDRESS, &[reg, value]).await.map_err")
+    assert driver.contains("transfer.wait_async().await;")
+    assert !driver.contains("transfer.wait();")
+}

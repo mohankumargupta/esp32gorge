@@ -33,7 +33,11 @@ pub linear struct ChannelToken {
     channel: u8,
 }
 
-pub linear struct RmtChannelToken {
+pub linear struct RmtTxChannelToken {
+    channel: u8,
+}
+
+pub linear struct RmtRxChannelToken {
     channel: u8,
 }
 
@@ -55,7 +59,8 @@ pub struct ChipBoard {
     pub used_blocks: u64,
     pub used_dma: u64,
     pub used_channels: u64,
-    pub used_rmt_channels: u64,
+    pub used_rmt_tx_channels: u64,
+    pub used_rmt_rx_channels: u64,
 }
 
 pub fn ChipBoard.new(chip: str) -> Option<ChipBoard> {
@@ -68,7 +73,8 @@ pub fn ChipBoard.new(chip: str) -> Option<ChipBoard> {
             used_blocks: 0u64,
             used_dma: 0u64,
             used_channels: 0u64,
-            used_rmt_channels: 0u64,
+            used_rmt_tx_channels: 0u64,
+            used_rmt_rx_channels: 0u64,
         })
     }
     Option.None
@@ -90,13 +96,13 @@ pub fn ChipBoard.ledc_channel_count(board: ChipBoard) -> u8 {
     board.capabilities.ledc_channels
 }
 
-pub fn ChipBoard.claim_rmt_channel(mut board: ChipBoard, span: SpanId) -> Option<RmtChannelToken> needs { Ledger } {
+pub fn ChipBoard.claim_rmt_tx_channel(mut board: ChipBoard, span: SpanId) -> Option<RmtTxChannelToken> needs { Ledger } {
     let channel: u8 = 0
-    while channel < board.capabilities.rmt_channels {
+    while channel < board.capabilities.rmt_tx_channels {
         let mask = 1u64 << channel.to_u64()
-        if (board.used_rmt_channels & mask) == 0u64 {
-            board.used_rmt_channels = board.used_rmt_channels | mask
-            return Option.Some(RmtChannelToken { channel: channel })
+        if (board.used_rmt_tx_channels & mask) == 0u64 {
+            board.used_rmt_tx_channels = board.used_rmt_tx_channels | mask
+            return Option.Some(RmtTxChannelToken { channel: channel })
         }
         channel = channel + 1
     }
@@ -104,6 +110,24 @@ pub fn ChipBoard.claim_rmt_channel(mut board: ChipBoard, span: SpanId) -> Option
         span,
         ResolveErrorKind.ChannelExhausted,
         "all RMT transmit channels are claimed on ${board.chip}",
+    )
+    Option.None
+}
+
+pub fn ChipBoard.claim_rmt_rx_channel(mut board: ChipBoard, span: SpanId) -> Option<RmtRxChannelToken> needs { Ledger } {
+    let channel: u8 = 0
+    while channel < board.capabilities.rmt_rx_channels {
+        let mask = 1u64 << channel.to_u64()
+        if (board.used_rmt_rx_channels & mask) == 0u64 {
+            board.used_rmt_rx_channels = board.used_rmt_rx_channels | mask
+            return Option.Some(RmtRxChannelToken { channel: channel })
+        }
+        channel = channel + 1
+    }
+    Ledger.emit_error(
+        span,
+        ResolveErrorKind.ChannelExhausted,
+        "all RMT receive channels are claimed on ${board.chip}",
     )
     Option.None
 }
@@ -354,7 +378,12 @@ pub fn ChannelToken.take(move token: ChannelToken) -> u8 {
     value
 }
 
-pub fn RmtChannelToken.take(move token: RmtChannelToken) -> u8 {
-    let RmtChannelToken { channel: value } = move token
+pub fn RmtTxChannelToken.take(move token: RmtTxChannelToken) -> u8 {
+    let RmtTxChannelToken { channel: value } = move token
+    value
+}
+
+pub fn RmtRxChannelToken.take(move token: RmtRxChannelToken) -> u8 {
+    let RmtRxChannelToken { channel: value } = move token
     value
 }

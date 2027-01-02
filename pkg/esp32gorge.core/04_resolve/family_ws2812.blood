@@ -35,9 +35,9 @@ pub fn resolve_ws2812_element(
         return
     }
 
-    let maybe_channel = board.claim_rmt_channel(el.span)
+    let maybe_channel = board.claim_rmt_tx_channel(el.span)
     let .Some(token) = maybe_channel else { return }
-    let channel = RmtChannelToken.take(move token)
+    let channel = RmtTxChannelToken.take(move token)
     let component = Ws2812Component {
         id: name.clone(),
         pin: pin_number,

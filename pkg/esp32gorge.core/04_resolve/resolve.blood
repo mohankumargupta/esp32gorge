@@ -60,6 +60,8 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
                 resolve_spi(el, subs, mut board, mut ir)
             } else if el.tag == "uart" {
                 resolve_uart(el, subs, mut board, mut ir)
+            } else if el.tag == "i2s" {
+                resolve_i2s_element(el, subs, mut board, mut ir)
             } else if el.tag == "onewire" {
                 resolve_onewire_element(el, subs, mut board, mut ir)
             } else if el.tag == "ledc" {
@@ -103,6 +105,8 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
                 resolve_ws2812_element(el, subs, mut board, mut ir)
             } else if el.tag == "ds18b20" {
                 resolve_ds18b20_element(el, subs, mut ir)
+            } else if el.tag == "es8311" {
+                resolve_es8311_element(el, subs, mut board, mut ir)
             } else {
                 resolve_device_element(el, subs, mut board, mut ir)
             }
@@ -130,6 +134,7 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
     }
 
     link_ws2812_edges(mut ir)
+    validate_codec_buses(ir)
     ir
 }
 

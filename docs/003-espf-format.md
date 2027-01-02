@@ -91,8 +91,8 @@ A section header is a line containing `#`, optional horizontal whitespace
 | Section | Purpose |
 |---|---|
 | `# esp32gorge` | Project identity, execution model, console/diagnostic policies, and memory/HAL guarantees. |
-| `# peripherals` | On-chip hardware blocks and radios: `<i2c>`, `<spi>`, `<uart>`, `<onewire>`, `<ledc>`, and `<wifi>`. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
-| `# devices` | GPIO devices (`<led>`, `<button>`, raw `<gpio>`), PWM (`<pwm>`), ADC (`<adc>`), addressable LEDs (`<ws2812>`), 1-Wire sensors (`<ds18b20>`), and bus devices from `data/drivers.toml`. |
+| `# peripherals` | On-chip hardware blocks and radios: `<i2c>`, `<spi>`, `<uart>`, `<i2s>`, `<onewire>`, `<ledc>`, and `<wifi>`. Individual pins are not peripherals: declare pins with `gpioN` names on attributes in `# peripherals` and `# devices`, never as bare numbers. |
+| `# devices` | GPIO devices (`<led>`, `<button>`, raw `<gpio>`), PWM (`<pwm>`), ADC (`<adc>`), addressable LEDs (`<ws2812>`), 1-Wire sensors (`<ds18b20>`), audio codecs (`<es8311>`), and bus devices from `data/drivers.toml`. |
 | `# services` | Higher-level software built atop devices/radios: `<ntp>` (an SNTP client over the Wi-Fi stack). |
 
 ### Elements
@@ -310,15 +310,16 @@ These rules are enforced in Stage 2 for every section, and each has a test in
 - Pins are linear singletons: claiming the same `gpioN` twice fails Stage 2
   with both owner IDs in the diagnostic.
 
-### 2.4 Buses (`# peripherals`): `<i2c>`, `<spi>`, `<uart>`
+### 2.4 Buses (`# peripherals`): `<i2c>`, `<spi>`, `<uart>`, `<i2s>`
 
 Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
-`UART1`). The `id` names the hardware instance: `i2c0` -> `I2C0`, `spi2` ->
-`SPI2`, `uart1` -> `UART1`.
+`UART1`, `I2S0`). The `id` names the hardware instance: `i2c0` -> `I2C0`,
+`spi2` -> `SPI2`, `uart1` -> `UART1`, `i2s0` -> `I2S0`.
 
 - `<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />` — `id`, `sda`, `scl`, `frequency` are required.
 - `<spi id="spi2" sclk="gpio6" mosi="gpio7" miso="gpio8" mode="0" frequency="4MHz" />` — `id`, `sclk`, `mosi`, `mode` (`0`–`3`), and `frequency` are required; `miso` is optional.
 - `<uart id="uart1" tx="gpio20" rx="gpio21" baud_rate="9600" />` — `id`, `tx`, `rx`, and `baud_rate` are required.
+- `<i2s id="i2s0" bclk="gpio4" ws="gpio5" dout="gpio10" din="gpio3" sample_rate="16kHz" />` — `id`, `bclk`, `ws`, and `dout` are required; `din`, `mclk`, and `sample_rate` (default `16kHz`) are optional. An I2S bus claims one DMA channel and holds only one codec.
 - Frequencies accept `Hz`, `kHz`, or `MHz` suffixes. Pin attributes follow the same `gpioN` rules.
 - Two buses cannot claim the same pin or the same hardware peripheral block.
 - A bus instance must exist on the target chip. For example, `i2c1` on
@@ -426,6 +427,34 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
   `ssd1306` and `embedded-graphics`.
 - The driver supports blocking and async runtimes, on exclusive or shared I2C
   buses. Async projects enable the `ssd1306` crate's `async` feature.
+
+### 2.10c I2S Audio Codec (`# peripherals` `<i2s>`, `# devices` `<es8311>`)
+
+- `<i2s id="i2s0" bclk="gpio4" ws="gpio5" dout="gpio10" din="gpio3" sample_rate="16kHz" />`
+  declares an I2S master bus. `id`, `bclk`, `ws`, and `dout` are required
+  output pins; `din` is an optional input pin for recording, `mclk` is an
+  optional output pin, and `sample_rate` is an optional frequency (default
+  `16kHz`). The bus claims `I2S<index>` and one DMA channel. Data format is
+  fixed to 16-bit stereo TDM Philips mode with signal loopback so TX and RX
+  share BCLK and WS.
+- `<es8311 id="codec" bus="$i2s0" i2c="$i2c0" address="0x18" pa="gpio8" />`
+  binds an ES8311 codec. `id`, `bus` (`$id` reference to an `<i2s>` bus), and
+  `i2c` (`$id` reference to an `<i2c>` bus) are required. `address` is optional
+  (`0x18` default, or `0x19`); `pa` is an optional amplifier-enable output pin.
+- An ES8311 needs an exclusive I2C control bus. Sharing its I2C bus with any
+  other device fails Stage 2 with `I2cBusConflict`. Putting two ES8311 codecs
+  on one I2S bus fails with `I2sBusFull`. The codec adds dependency edges to
+  both buses, so both initialize first.
+- The codec is exposed on `Context` as the field `ctx.<id>` of type
+  `Es8311_<id>` from the generated `src/drivers/es8311.rs`. Methods are
+  `play(&[i16])` (mono samples written to both stereo slots), `record(&mut [i16])`
+  (left channel samples, returns the count), `mute(bool)`, `set_volume(f32)`
+  (half-dB steps, `0.0` is full codec gain), and `set_amplifier(bool)`. Play and
+  record return a per-device `Result` error type. Methods are blocking in
+  blocking projects and `async` in async projects.
+- The driver uses one-shot `DmaTxBuf`/`DmaRxBuf` buffers of 2048 bytes for each
+  direction and stores them back after every transfer for reuse. The generated
+  `Cargo.toml` needs no extra crates beyond `esp-hal` with `unstable`.
 
 ### 2.10 Bus Drivers (`# devices`)
 
@@ -666,3 +695,5 @@ a severity, and a `ResolveErrorKind` remediation hint:
 | `NtpRequiresWifi` | `<ntp>` was declared without a valid `<wifi>` in `# peripherals`. |
 | `PsramRequiresAlloc` | `<memory psram="true" />` was declared without `alloc="true"`. |
 | `PsramUnsupported` | `psram="true"` was declared on a chip without PSRAM support. |
+| `I2cBusConflict` | An ES8311 codec shared its I2C control bus with another device. |
+| `I2sBusFull` | An I2S bus already holds an ES8311 codec. |

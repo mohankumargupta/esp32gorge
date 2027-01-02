@@ -1,0 +1,278 @@
+namespace esp32gorge.backend.esphal
+
+// ES8311 audio codec emitter. Builds the I2S TX/RX streams from the bus local,
+// creates reusable DMA buffers, initializes the codec over its exclusive I2C
+// bus, and exposes a generated wrapper in src/drivers/es8311.rs with blocking
+// or async play, record, mute, volume, and amplifier methods.
+
+fn es8311_runtime_async(runtime: esp32gorge.core.ExecutionModel) -> str {
+    if is_async(runtime) {
+        return "async "
+    }
+    ""
+}
+
+fn es8311_runtime_await(runtime: esp32gorge.core.ExecutionModel) -> str {
+    if is_async(runtime) {
+        return ".await"
+    }
+    ""
+}
+
+fn es8311_runtime_i2c_write(runtime: esp32gorge.core.ExecutionModel) -> str {
+    if is_async(runtime) {
+        return "write_async"
+    }
+    "write"
+}
+
+fn es8311_runtime_wait(runtime: esp32gorge.core.ExecutionModel) -> str {
+    if is_async(runtime) {
+        return "transfer.wait_async().await"
+    }
+    "transfer.wait()"
+}
+
+pub fn es8311_wrapper_type(id: str) -> str {
+    "crate::drivers::es8311::Es8311_${id}"
+}
+
+fn es8311_doc(codec: esp32gorge.core.Es8311Component) -> str {
+    let pa = if codec.pa is .Some(pin) {
+        " pa=\"gpio${pin}\""
+    } else {
+        ""
+    }
+    "From `.espf.txt`: `<es8311 id=\"${codec.id}\" bus=\"$$${codec.bus_id}\" i2c=\"$$${codec.i2c_id}\" address=\"${codec.address}\"${pa} />`"
+}
+
+pub fn emit_es8311_device(
+    codec: esp32gorge.core.Es8311Component,
+    bus: esp32gorge.core.I2sBusComponent,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> ComponentEmission {
+    let out = ComponentEmission.empty()
+    let rust_type = es8311_wrapper_type(codec.id)
+    let field = ContextField.new(codec.id, rust_type.clone())
+    field.doc = es8311_doc(codec)
+    out.context_field = Option.Some(field)
+
+    let local = "__gorge_${codec.id}"
+    let i2s_local = "__gorge_${bus.id}"
+    let tx_local = "${local}_tx"
+    let tx_buf_local = "${local}_tx_buf"
+
+    out.init_stmts.push("let ${tx_local} = ${i2s_local}.i2s_tx.with_bclk(peripherals.GPIO${bus.bclk}).with_ws(peripherals.GPIO${bus.ws}).with_dout(peripherals.GPIO${bus.dout}).build();")
+    out.init_stmts.push("let ${tx_buf_local} = esp_hal::dma_tx_buffer!(2048).unwrap();")
+
+    let rx_arg: str = "None"
+    let rx_buf_arg: str = "None"
+    if bus.din is .Some(din_pin) {
+        let rx_local = "${local}_rx"
+        let rx_buf_local = "${local}_rx_buf"
+        out.init_stmts.push("let ${rx_local} = ${i2s_local}.i2s_rx.with_din(peripherals.GPIO${din_pin}).build();")
+        out.init_stmts.push("let ${rx_buf_local} = esp_hal::dma_rx_buffer!(2048).unwrap();")
+        rx_arg = "Some(${rx_local})"
+        rx_buf_arg = "Some(${rx_buf_local})"
+    }
+
+    let pa_arg: str = "None"
+    if codec.pa is .Some(pa_pin) {
+        pa_arg = "Some(Output::new(peripherals.GPIO${pa_pin}, Level::High, OutputConfig::default()))"
+    }
+
+    let await_suffix = es8311_runtime_await(runtime)
+    let i2c_local = "__gorge_${codec.i2c_id}"
+    out.init_stmts.push("let ${local} = ${rust_type}::new(${i2c_local}, ${tx_local}, ${tx_buf_local}, ${rx_arg}, ${rx_buf_arg}, ${pa_arg})${await_suffix}.unwrap();")
+
+    out.extra_files.push(esp32gorge.core.Artifact.new(
+        "src/drivers/es8311.rs",
+        emit_es8311_module_chunk(codec, runtime),
+    ))
+    out
+}
+
+fn emit_es8311_module_chunk(
+    codec: esp32gorge.core.Es8311Component,
+    runtime: esp32gorge.core.ExecutionModel,
+) -> str {
+    let template = r##"// Generated ES8311 audio codec driver for '@ID@'.
+#![allow(non_camel_case_types)]
+#[derive(Debug)]
+pub enum Es8311_@ID@Error {
+    I2c,
+    I2s,
+    Dma,
+    NoRecord,
+}
+
+pub struct Es8311_@ID@ {
+    i2c: @I2C_TYPE@,
+    tx: Option<esp_hal::i2s::master::I2sTx<'static, @MODE@>>,
+    tx_buf: Option<esp_hal::dma::DmaTxBuf>,
+    rx: Option<esp_hal::i2s::master::I2sRx<'static, @MODE@>>,
+    rx_buf: Option<esp_hal::dma::DmaRxBuf>,
+    pa: Option<esp_hal::gpio::Output<'static>>,
+}
+
+impl Es8311_@ID@ {
+    const ADDRESS: u8 = @ADDR@;
+
+    pub(crate) @ASYNC@fn new(
+        i2c: @I2C_TYPE@,
+        tx: esp_hal::i2s::master::I2sTx<'static, @MODE@>,
+        tx_buf: esp_hal::dma::DmaTxBuf,
+        rx: Option<esp_hal::i2s::master::I2sRx<'static, @MODE@>>,
+        rx_buf: Option<esp_hal::dma::DmaRxBuf>,
+        pa: Option<esp_hal::gpio::Output<'static>>,
+    ) -> Result<Self, Es8311_@ID@Error> {
+        const INIT: [(u8, u8); 30] = [
+            (0x44, 0x08), (0x44, 0x08), (0x01, 0x30), (0x02, 0x00),
+            (0x03, 0x10), (0x04, 0x10), (0x05, 0x00), (0x06, 0x03),
+            (0x07, 0x00), (0x08, 0xFF), (0x09, 0x0C), (0x0A, 0x0C),
+            (0x0B, 0x00), (0x0C, 0x00), (0x10, 0x1F), (0x11, 0x7F),
+            (0x00, 0x80), (0x0D, 0x01), (0x0E, 0x02), (0x14, 0x1A),
+            (0x15, 0x40), (0x17, 0xC8), (0x37, 0x08), (0x45, 0x00),
+            (0x13, 0x10), (0x16, 0x24), (0x1B, 0x0A), (0x1C, 0x6A),
+            (0x01, 0x3F), (0x31, 0x00),
+        ];
+        let mut codec = Self {
+            i2c,
+            tx: Some(tx),
+            tx_buf: Some(tx_buf),
+            rx,
+            rx_buf,
+            pa,
+        };
+        if let Some(pin) = &mut codec.pa {
+            pin.set_high();
+        }
+        for &(reg, value) in INIT.iter() {
+            codec.write_reg(reg, value)@AWAIT@?;
+        }
+        codec.write_reg(0x32, 0xBF)@AWAIT@?;
+        Ok(codec)
+    }
+
+    @ASYNC@fn write_reg(&mut self, reg: u8, value: u8) -> Result<(), Es8311_@ID@Error> {
+        self.i2c.@I2C_WRITE@(Self::ADDRESS, &[reg, value])@AWAIT@.map_err(|_| Es8311_@ID@Error::I2c)
+    }
+
+    pub @ASYNC@fn set_volume(&mut self, volume_db: f32) -> Result<(), Es8311_@ID@Error> {
+        let scaled = (volume_db * 2.0) as i16 + 0xBFi16;
+        let raw = scaled.clamp(0i16, 255i16) as u8;
+        self.write_reg(0x32, raw)@AWAIT@
+    }
+
+    pub @ASYNC@fn mute(&mut self, muted: bool) -> Result<(), Es8311_@ID@Error> {
+        let value: u8 = if muted { 0x60 } else { 0x00 };
+        self.write_reg(0x31, value)@AWAIT@
+    }
+
+    pub fn set_amplifier(&mut self, enabled: bool) {
+        if let Some(pin) = &mut self.pa {
+            if enabled {
+                pin.set_high();
+            } else {
+                pin.set_low();
+            }
+        }
+    }
+
+    pub @ASYNC@fn play(&mut self, samples: &[i16]) -> Result<(), Es8311_@ID@Error> {
+        if samples.is_empty() {
+            return Ok(());
+        }
+        let Some(mut tx) = self.tx.take() else {
+            return Err(Es8311_@ID@Error::I2s);
+        };
+        let Some(mut buf) = self.tx_buf.take() else {
+            return Err(Es8311_@ID@Error::I2s);
+        };
+        let mut offset = 0usize;
+        let mut result: Result<(), Es8311_@ID@Error> = Ok(());
+        while offset < samples.len() {
+            let frames = core::cmp::min(samples.len() - offset, buf.capacity() / 4);
+            let bytes = buf.as_mut_slice();
+            for index in 0..frames {
+                let sample = samples[offset + index].to_le_bytes();
+                bytes[index * 4] = sample[0];
+                bytes[index * 4 + 1] = sample[1];
+                bytes[index * 4 + 2] = sample[0];
+                bytes[index * 4 + 3] = sample[1];
+            }
+            buf.set_length(frames * 4);
+            result = match tx.write(buf) {
+                Ok(transfer) => {
+                    let (outcome, tx_back, buf_back) = @WAIT@;
+                    tx = tx_back;
+                    buf = buf_back;
+                    outcome.map_err(|_| Es8311_@ID@Error::Dma)
+                }
+                Err((_err, tx_back, buf_back)) => {
+                    tx = tx_back;
+                    buf = buf_back;
+                    Err(Es8311_@ID@Error::I2s)
+                }
+            };
+            if result.is_err() {
+                break;
+            }
+            offset += frames;
+        }
+        self.tx = Some(tx);
+        self.tx_buf = Some(buf);
+        result
+    }
+
+    pub @ASYNC@fn record(&mut self, samples: &mut [i16]) -> Result<usize, Es8311_@ID@Error> {
+        let Some(rx) = self.rx.take() else {
+            return Err(Es8311_@ID@Error::NoRecord);
+        };
+        let Some(mut buf) = self.rx_buf.take() else {
+            return Err(Es8311_@ID@Error::NoRecord);
+        };
+        let frames = core::cmp::min(samples.len(), buf.capacity() / 4);
+        if frames == 0 {
+            self.rx = Some(rx);
+            self.rx_buf = Some(buf);
+            return Ok(0);
+        }
+        buf.set_length(frames * 4);
+        let (outcome, rx_back, buf_back) = match rx.read(buf) {
+            Ok(transfer) => {
+                let (outcome, rx_back, buf_back) = @WAIT@;
+                (outcome.map_err(|_| Es8311_@ID@Error::Dma), rx_back, buf_back)
+            }
+            Err((_err, rx_back, buf_back)) => (Err(Es8311_@ID@Error::I2s), rx_back, buf_back),
+        };
+        let received = buf_back.number_of_received_bytes();
+        let total = core::cmp::min(frames, received / 4);
+        let bytes = buf_back.as_slice();
+        for index in 0..total {
+            let sample = [bytes[index * 4], bytes[index * 4 + 1]];
+            samples[index] = i16::from_le_bytes(sample);
+        }
+        self.rx = Some(rx_back);
+        self.rx_buf = Some(buf_back);
+        outcome?;
+        Ok(total)
+    }
+}
+
+"##;
+    let mode = if is_async(runtime) { "esp_hal::Async" } else { "esp_hal::Blocking" }
+    let i2c_type = if is_async(runtime) {
+        "esp_hal::i2c::master::I2c<'static, esp_hal::Async>"
+    } else {
+        "esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>"
+    }
+    let text = template.replace("@ID@", codec.id)
+    let text = text.replace("@I2C_TYPE@", i2c_type)
+    let text = text.replace("@MODE@", mode)
+    let text = text.replace("@ADDR@", "${codec.address}")
+    let text = text.replace("@ASYNC@", es8311_runtime_async(runtime))
+    let text = text.replace("@AWAIT@", es8311_runtime_await(runtime))
+    let text = text.replace("@I2C_WRITE@", es8311_runtime_i2c_write(runtime))
+    text.replace("@WAIT@", es8311_runtime_wait(runtime))
+}

@@ -20,10 +20,11 @@ Adding a device like an **ST7789 display** or **SX1262 LoRa module** through `da
 ---
 
 ### 2. Multi-Bus Devices (e.g., I2S Audio Codecs like ES8311 / WM8960, or Camera Modules)
-A device that combines a control bus and a data bus hits two fundamental IR limits:
+A device that combines a control bus and a data bus still does not fit the generic
+`DriverContract` model, though ES8311 now has a dedicated family.
 
-* **Single `bus_id` per device:** `BusDeviceComponent` (`03_ir/ir.blood`) and `DriverContract` (`driver_catalog.blood`) assume every bus device belongs to **one** `bus="$..."`. There is no way to declare a device that depends on both `$i2c0` (control) and `$i2s0` (audio stream).
-* **Missing peripheral blocks in silicon & emitters:** `BlockKind` (`02_catalog/chips.blood`) only contains `Uart`, `I2c`, `Spi`, `Ledc`, and `Dma`. There is no `I2s`, `Pcnt`, `Twai` (CAN), or `SpiSlave`/`I2cSlave` block in `data/chips.toml`, `ChipBoard`, or `emit_buses.blood`.
+* **Single `bus_id` per generic device:** `BusDeviceComponent` (`03_ir/ir.blood`) and `DriverContract` (`driver_catalog.blood`) assume every `data/drivers.toml` device belongs to **one** `bus="$..."`. ES8311 sidesteps this with its own `Component.Es8311` variant (`bus_id` + `i2c_id` + optional `pa`), `family_es8311.blood`, and `emit_es8311.blood`. A second multi-bus device still needs its own family or a generalized multi-bus contract.
+* **Peripheral blocks:** `BlockKind` (`02_catalog/chips.blood`) now includes `I2s` alongside `Uart`, `I2c`, `Spi`, `Ledc`, and `Dma`, and `I2sBusComponent` allocates `I2S0` plus a DMA channel. Other blocks such as `Pcnt`, `Twai` (CAN), or `SpiSlave`/`I2cSlave` remain absent from `data/chips.toml`, `ChipBoard`, and emitters.
 
 ---
 
