@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "author": "Marcel Gauch",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-s3-devkitc-1", "id": "esp", "top": -0.18, "left": 4.57, "attrs": {} },
+    {
+      "type": "wokwi-lcd1602",
+      "id": "lcd1",
+      "top": 294.4,
+      "left": -52,
+      "attrs": { "pins": "i2c" }
+    },
+    {
+      "type": "board-ssd1306",
+      "id": "oled1",
+      "top": 291.14,
+      "left": -210.97,
+      "attrs": { "i2cAddress": "0x3c" }
+    },
+    {
+      "type": "wokwi-ili9341",
+      "id": "lcd2",
+      "top": -253.8,
+      "left": 59.3,
+      "rotate": 90,
+      "attrs": {}
+    },
+    { "type": "board-epaper-2in9", "id": "epd1", "top": -354.6, "left": 4.08, "attrs": {} }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "lcd1:SDA", "esp:8", "blue", [ "h-38.4", "v-191.62" ] ],
+    [ "lcd1:SCL", "esp:9", "gray", [ "h-48", "v-172.32" ] ],
+    [ "lcd1:VCC", "esp:5V", "red", [ "h-28.8", "v-95.9" ] ],
+    [ "lcd1:GND", "esp:GND.1", "black", [ "h-19.2", "v-76.8" ] ],
+    [ "oled1:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "esp:GND.1", "oled1:VCC", "black", [ "h0" ] ],
+    [ "oled1:VCC", "esp:5V", "red", [ "v0" ] ],
+    [ "oled1:SCL", "esp:9", "gray", [ "v0" ] ],
+    [ "oled1:SDA", "esp:8", "blue", [ "v0" ] ],
+    [ "lcd2:VCC", "esp:3V3.1", "red", [ "h-19.2", "v172.8" ] ],
+    [ "lcd2:GND", "esp:GND.2", "black", [ "h-9.6", "v124.8", "h96" ] ],
+    [ "lcd2:CS", "esp:10", "violet", [ "h-38.4", "v297.6" ] ],
+    [ "lcd2:RST", "esp:13", "purple", [ "h-67.2", "v316.8" ] ],
+    [ "lcd2:D/C", "esp:14", "#8f4814", [ "h-76.8", "v316.8" ] ],
+    [ "lcd2:MOSI", "esp:11", "blue", [ "h-19.2", "v-0.01", "h-28.8", "v278.4" ] ],
+    [ "lcd2:SCK", "esp:12", "gray", [ "h-28.8", "v-0.01", "h-28.8", "v278.4" ] ],
+    [ "epd1:GND", "lcd2:GND", "black", [ "h-19.2", "v115.13" ] ],
+    [ "epd1:VCC", "lcd2:VCC", "red", [ "h-28.8", "v115.13" ] ],
+    [ "epd1:DIN", "lcd2:MOSI", "blue", [ "h-57.6", "v172.74" ] ],
+    [ "epd1:CLK", "lcd2:SCK", "gray", [ "h-67.2", "v191.94" ] ],
+    [ "epd1:CS", "lcd2:CS", "violet", [ "h-48", "v163.2" ] ],
+    [ "epd1:DC", "lcd2:D/C", "#8f4814", [ "h-86.4", "v192" ] ],
+    [ "epd1:RST", "lcd2:RST", "purple", [ "h-76.8", "v192" ] ],
+    [ "esp:46", "epd1:BUSY", "green", [ "v0", "h-28.85", "v-470.4" ] ]
+  ],
+  "dependencies": {}
+}

@@ -1,0 +1,23 @@
+====================
+EPAPER DOTS TEST
+====================
+
+# esp32gorge
+  <project name="waveshare29v2"
+           chip="esp32s3"
+           runtime="blocking" />
+  <console output="uart" />
+
+# peripherals
+  <spi id="spi2" sclk="gpio12" mosi="gpio11" mode="0" frequency="4MHz" />
+
+# devices
+  <ssd1680 id="epd"
+           bus="$spi2"
+           cs="gpio10"
+           dc="gpio14"
+           rst="gpio13"
+           busy="gpio46"
+           panel="waveshare29v2" />
+
+# services

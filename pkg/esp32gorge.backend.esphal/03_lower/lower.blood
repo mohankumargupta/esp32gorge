@@ -252,7 +252,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
     artifacts.push(esp32gorge.core.Artifact.new("Cargo.toml", emit_cargo_toml(ir.policy, deps)))
     artifacts.push(esp32gorge.core.Artifact.new(".cargo/config.toml", emit_cargo_config(hal_target)))
     artifacts.push(esp32gorge.core.Artifact.new(".cargo/esp-config.toml", emit_esp_config()))
-    artifacts.push(esp32gorge.core.Artifact.new("build.rs", emit_build_rs()))
+    artifacts.push(esp32gorge.core.Artifact.new("build.rs", emit_build_rs(hal_target)))
     artifacts.push(esp32gorge.core.Artifact.new("rust-toolchain.toml", emit_rust_toolchain(hal_target)))
     artifacts.push(esp32gorge.core.Artifact.new(".gitignore", emit_gitignore()))
     artifacts.push(esp32gorge.core.Artifact.new(".clippy.toml", emit_clippy_toml()))

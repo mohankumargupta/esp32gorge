@@ -1,0 +1,4 @@
+[wokwi]
+version = 1
+firmware = "firmware.bin"
+elf = "build/target/xtensa-esp32s3-none-elf/debug/waveshare29v2"
