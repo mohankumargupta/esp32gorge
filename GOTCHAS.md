@@ -14,6 +14,15 @@ Notes about pitfalls found while adding devices and running tests.
   or `raw_drivers.blood`), run `just check-generated`. It generates blocking and
   async projects and runs `cargo check` on them.
 
+## INA219 (I2C)
+
+- The `ina219` 0.2.0 crate accepts addresses `0x40`–`0x4F` (`Address::from_byte`).
+  The emitter builds the address with `ina219::address::Address::from_byte(N).unwrap()`.
+- Default crate features include `sync`, `async`, and `paranoid`, so both
+  `SyncIna219` and `AsyncIna219` are available without a Cargo feature.
+- `new()` resets the device and, with `paranoid`, checks calibration, current,
+  power, and voltage registers. The virtual part models that reset sequence.
+
 ## SSD1306 (I2C)
 
 - `ssd1306` 0.10.0 does not accept a generic size. The resolver accepts only

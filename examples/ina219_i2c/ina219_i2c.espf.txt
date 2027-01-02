@@ -1,0 +1,17 @@
+====================
+INA219 CURRENT MONITOR EXAMPLE
+====================
+
+# esp32gorge
+  <project name="ina219_i2c"
+           chip="esp32c3"
+           runtime="blocking" />
+  <console output="uart" />
+
+# peripherals
+  <i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+
+# devices
+  <ina219 id="monitor" bus="$i2c0" address="0x40" />
+
+# services

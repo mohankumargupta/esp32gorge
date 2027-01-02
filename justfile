@@ -42,7 +42,7 @@ verify: check lint test generate-check
 
 check-generated:
     @set -e; \
-    for espf in examples/es8311_audio/es8311_audio.espf.txt examples/tmp123_spi/tmp123_spi.espf.txt examples/tmp123_spi_async/tmp123_spi_async.espf.txt; do \
+    for espf in examples/es8311_audio/es8311_audio.espf.txt examples/tmp123_spi/tmp123_spi.espf.txt examples/tmp123_spi_async/tmp123_spi_async.espf.txt examples/ina219_i2c/ina219_i2c.espf.txt; do \
         echo "check-generated: $espf"; \
         blood run esp32gorge.cli.main -- build "$espf"; \
         (cd "$(dirname "$espf")/build" && cargo check); \
@@ -79,7 +79,32 @@ check-generated:
         > "$tmp/src/app.rs"; \
     echo "check-generated: async es8311"; \
     blood run esp32gorge.cli.main -- build "$tmp/es8311_async_check.espf.txt"; \
-    (cd "$tmp/build" && cargo check)
+    (cd "$tmp/build" && cargo check); \
+    mkdir -p "$tmp/ina219/src"; \
+    printf '%s\n' \
+        '# esp32gorge' \
+        '<project name="ina219_async_check" chip="esp32c3" runtime="async" />' \
+        '<console output="uart" />' \
+        '# peripherals' \
+        '<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />' \
+        '# devices' \
+        '<ina219 id="monitor" bus="$i2c0" address="0x40" />' \
+        '# services' \
+        > "$tmp/ina219/ina219_async_check.espf.txt"; \
+    printf '%s\n' \
+        'use crate::Context;' \
+        '' \
+        'pub async fn run(mut ctx: Context) -> ! {' \
+        '    loop {' \
+        '        let _ = ctx.monitor.bus_voltage().await;' \
+        '        let _ = ctx.monitor.shunt_voltage().await;' \
+        '        ctx.delay.sleep_ms(1000).await;' \
+        '    }' \
+        '}' \
+        > "$tmp/ina219/src/app.rs"; \
+    echo "check-generated: async ina219"; \
+    blood run esp32gorge.cli.main -- build "$tmp/ina219/ina219_async_check.espf.txt"; \
+    (cd "$tmp/ina219/build" && cargo check)
 
 pkg *ARGS:
     blood pkg {{ARGS}}

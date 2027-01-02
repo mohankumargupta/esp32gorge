@@ -57,6 +57,13 @@ fn sht31_address(address: Option<u8>) -> str {
     "sht31::prelude::DeviceAddr::AD1"
 }
 
+fn ina219_address(address: Option<u8>) -> str {
+    if address is .Some(value) {
+        return "ina219::address::Address::from_byte(${value}).unwrap()"
+    }
+    "ina219::address::Address::from_byte(64).unwrap()"
+}
+
 fn addr_text(address: Option<u8>) -> str {
     if address is .Some(value) {
         return "${value}"
@@ -69,6 +76,7 @@ fn driver_tag(kind: esp32gorge.core.DriverKind) -> str {
         esp32gorge.core.DriverKind.Tmp102 => "tmp102",
         esp32gorge.core.DriverKind.Sht31 => "sht31",
         esp32gorge.core.DriverKind.Ads1115 => "ads1115",
+        esp32gorge.core.DriverKind.Ina219 => "ina219",
         esp32gorge.core.DriverKind.Bq27220 => "bq27220",
         esp32gorge.core.DriverKind.Tmp123 => "tmp123",
         esp32gorge.core.DriverKind.Mhz19b => "mhz19b",
@@ -231,6 +239,14 @@ fn device_rust_type(
             let bus_type = i2c_bus_type(runtime, shared)
             "embedded_ads111x::ADS111x<${bus_type}>"
         }
+        esp32gorge.core.DriverKind.Ina219 => {
+            let bus_type = i2c_bus_type(runtime, shared)
+            if is_async(runtime) {
+                "ina219::AsyncIna219<${bus_type}, ina219::calibration::UnCalibrated>"
+            } else {
+                "ina219::SyncIna219<${bus_type}, ina219::calibration::UnCalibrated>"
+            }
+        }
         esp32gorge.core.DriverKind.Bq27220 => {
             let bus_type = i2c_bus_type(runtime, shared)
             "bq27220_async::Bq27220<${bus_type}>"
@@ -298,6 +314,15 @@ pub fn emit_bus_device(
                 out.init_stmts.push("let _ = ${local}.write_config(None).await;")
             } else {
                 out.init_stmts.push("let _ = ${local}.write_config(None);")
+            }
+        }
+        esp32gorge.core.DriverKind.Ina219 => {
+            let bus_expr = i2c_device_bus_expr(bus_id, shared, runtime)
+            let address = ina219_address(device.address)
+            if is_async(runtime) {
+                out.init_stmts.push("let mut ${local} = ina219::AsyncIna219::new(${bus_expr}, ${address}).await.unwrap();")
+            } else {
+                out.init_stmts.push("let mut ${local} = ina219::SyncIna219::new(${bus_expr}, ${address}).unwrap();")
             }
         }
         esp32gorge.core.DriverKind.Bq27220 => {

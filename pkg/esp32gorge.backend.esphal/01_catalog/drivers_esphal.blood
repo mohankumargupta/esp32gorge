@@ -30,6 +30,12 @@ pub const ESP_HAL_DRIVERS: Vec<EspHalDriverSpec> = [
         async_feature: "async",
     },
     EspHalDriverSpec {
+        kind: esp32gorge.core.DriverKind.Ina219,
+        crate_name: "ina219",
+        version: "0.2.0",
+        async_feature: "",
+    },
+    EspHalDriverSpec {
         kind: esp32gorge.core.DriverKind.Bq27220,
         crate_name: "bq27220-async",
         version: "0.1.0",

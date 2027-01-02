@@ -5,8 +5,9 @@ namespace esp32gorge.core
 // report every problem through `Ledger`.
 
 fn is_bus_device_tag(tag: str) -> bool {
-    tag == "tmp102" || tag == "sht31" || tag == "ads1115" || tag == "bq27220"
-        || tag == "tmp123" || tag == "mhz19b" || tag == "ili9341" || tag == "ssd1306"
+    tag == "tmp102" || tag == "sht31" || tag == "ads1115" || tag == "ina219"
+        || tag == "bq27220" || tag == "tmp123" || tag == "mhz19b" || tag == "ili9341"
+        || tag == "ssd1306"
 }
 
 fn attr_tag_known(tag: str) -> bool {

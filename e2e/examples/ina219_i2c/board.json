@@ -1,0 +1,8 @@
+{
+  "parts": {
+    "monitor": {
+      "module": "../../parts/ina219.wasm",
+      "pins": { "SCL": 7, "SDA": 6 }
+    }
+  }
+}

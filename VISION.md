@@ -130,7 +130,7 @@ For the primary `esp-hal` Rust backend:
 ### Established
 - Line-oriented ESPF parser (`RawESP32Project`, `E0101`–`E0105`) with multi-error diagnostics and source excerpts.
 - Pure `esp32gorge.core` (`caps: []`) vs. host-IO `esp32gorge.cli` split.
-- Central tag router and linear-token `ChipBoard` covering GPIO (`led`, `button`, raw `gpio`), I2C/SPI/UART/I2S buses, PWM/LEDC timers/channels, ADC channels, WS2812 strips, Wi-Fi, and crate-backed or raw bus devices (`tmp102`, `sht31`, `ads1115`, `bq27220`, `tmp123`, `mhz19b`, `ili9341`, `ssd1306`).
+- Central tag router and linear-token `ChipBoard` covering GPIO (`led`, `button`, raw `gpio`), I2C/SPI/UART/I2S buses, PWM/LEDC timers/channels, ADC channels, WS2812 strips, Wi-Fi, and crate-backed or raw bus devices (`tmp102`, `sht31`, `ads1115`, `ina219`, `bq27220`, `tmp123`, `mhz19b`, `ili9341`, `ssd1306`).
 - Dedicated families where the generic bus-device shape does not fit: `<ds18b20>` on a 1-Wire bus, `<es8311>` audio codec (two buses: I2S data plus exclusive I2C control, optional `pa` pin), and the `<memory>` PSRAM policy.
 - Multi-bus devices use a dedicated family (`Component.Es8311`, `family_es8311.blood`, `emit_es8311.blood`) instead of forcing two buses into `BusDeviceComponent`/`DriverContract`; generalize only when a second two-bus device shows what to share.
 - `# services` layer with `<ntp>` (an SNTP client over the Wi-Fi `embassy-net` stack) and explicit prerequisite validation.

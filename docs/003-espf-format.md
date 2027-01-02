@@ -467,6 +467,7 @@ devices use a chip-select pin with `cs`:
 <tmp102 id="temp_b" bus="$i2c0" address="0x49" />
 <sht31 id="env" bus="$i2c0" address="0x44" />
 <ads1115 id="adc" bus="$i2c0" address="0x48" />
+<ina219 id="monitor" bus="$i2c0" address="0x40" />
 <bq27220 id="gauge" bus="$i2c0" address="0x55" />
 <tmp123 id="temp" bus="$spi2" cs="gpio7" />
 <mhz19b id="co2" bus="$uart1" />
@@ -477,20 +478,22 @@ devices use a chip-select pin with `cs`:
 - `bus` must reference a bus in `# peripherals` whose kind matches the driver
   contract.
 - `address` must be valid for the driver (TMP102 and ADS1115 accept
-  `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`; BQ27220 accepts `0x55`; SSD1306
-  accepts `0x3C`–`0x3D`).
+  `0x48`–`0x4B`; SHT31 accepts `0x44`–`0x45`; INA219 accepts `0x40`–`0x4F`;
+  BQ27220 accepts `0x55`; SSD1306 accepts `0x3C`–`0x3D`).
 - `cs` claims an exclusive pin. An SPI bus may have more than one device, each
   with its own `cs` pin. A UART bus may have only one device.
 - A device requires a driver that supports the project runtime. SHT31 and
   ILI9341 are blocking only, BQ27220 is async only, and TMP102, ADS1115,
-  SSD1306, TMP123, and MH-Z19B support both.
+  INA219, SSD1306, TMP123, and MH-Z19B support both.
 - Each I2C or display device adds its driver crate to the generated
   `Cargo.toml`, plus shared-bus wrapper crates when a bus is shared. TMP123 is a
   raw SPI driver and MH-Z19B is a raw UART driver: the generated `Context`
   talks to them over `esp-hal` SPI and UART, so they add no crate.
 - The device is exposed on `Context` as the field `ctx.<id>`. TMP123 exposes
   `read_temperature()` (`f32`) and `read_raw()` (`u16`). MH-Z19B exposes
-  `read_co2()` (`u16`, ppm).
+  `read_co2()` (`u16`, ppm). INA219 exposes `ina219::SyncIna219` (or
+  `ina219::AsyncIna219` in async projects) with its measurement methods, such
+  as `bus_voltage()` and `shunt_voltage()`.
 
 ### 2.11 GPIO Devices (`# devices`)
 

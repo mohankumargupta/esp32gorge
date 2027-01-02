@@ -1265,6 +1265,34 @@ test "rejects adc2 with wifi after all peripherals resolve" {
     assert diag_has(outcome.1, ResolveErrorKind.Adc2WifiConflict)
 }
 
+test "resolves ina219 and rejects an out-of-range address" {
+    let src = r#"# esp32gorge
+<project name="power" chip="esp32c3" runtime="async" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+<ina219 id="monitor" bus="$i2c0" address="0x40" />
+<ina219 id="bad" bus="$i2c0" address="0x50" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.InvalidAddress)
+    assert ir.components.len() == 2
+    let dev = ir.components[1].clone()
+    match dev {
+        Component.BusDevice(device) => {
+            assert device.kind == DriverKind.Ina219
+            assert device.bus_id == "i2c0"
+            assert device.address == Option.Some(64u8)
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
 test "rejects invalid es8311 buses and addresses" {
     let src = r#"# esp32gorge
 <project name="bad_codec_attrs" chip="esp32c3" runtime="blocking" />

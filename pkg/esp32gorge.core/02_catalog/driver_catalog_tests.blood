@@ -14,6 +14,13 @@ test "driver contracts carry bus, addresses, and mode flags" {
     assert !bq.blocking
     assert bq.async
 
+    let ina = driver_contract(DriverKind.Ina219).get()?
+    assert ina.tag == "ina219"
+    assert ina.bus == BusKind.I2c
+    assert ina.addresses == [64u8, 65u8, 66u8, 67u8, 68u8, 69u8, 70u8, 71u8, 72u8, 73u8, 74u8, 75u8, 76u8, 77u8, 78u8, 79u8]
+    assert ina.blocking
+    assert ina.async
+
     let tmp123 = driver_contract(DriverKind.Tmp123).get()?
     assert tmp123.bus == BusKind.Spi
     assert tmp123.requires_cs
@@ -47,7 +54,8 @@ test "maps device tags to DriverKind" {
     assert driver_kind_for_tag("tmp102") == Option.Some(DriverKind.Tmp102)
     assert driver_kind_for_tag("mhz19b") == Option.Some(DriverKind.Mhz19b)
     assert driver_kind_for_tag("missing") == Option.None
-    assert driver_contracts().len() == 8
+    assert driver_kind_for_tag("ina219") == Option.Some(DriverKind.Ina219)
+    assert driver_contracts().len() == 9
     assert driver_kind_for_tag("ili9341") == Option.Some(DriverKind.Ili9341)
     assert driver_kind_for_tag("ssd1306") == Option.Some(DriverKind.Ssd1306)
 }

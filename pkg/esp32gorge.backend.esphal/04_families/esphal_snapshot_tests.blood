@@ -1274,6 +1274,44 @@ test "lower rejects an edge with a bad component id" {
     assert failed == Option.Some(esp32gorge.core.LowerError.EdgeTargetMissing)
 }
 
+test "ina219 blocking snapshot constructs sync driver on exclusive i2c" {
+    let src = r#"# esp32gorge
+<project name="ina219_blocking" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+<ina219 id="monitor" bus="$i2c0" address="0x40" />
+# services
+"#
+    let artifacts = lower(resolve_src(src)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("let mut __gorge_monitor = ina219::SyncIna219::new(__gorge_i2c0, ina219::address::Address::from_byte(64).unwrap()).unwrap();")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("/// From `.espf.txt`: `<ina219 id=\"monitor\" bus=\"$$i2c0\" address=\"64\" />`")
+    assert ctx.contains("pub monitor: ina219::SyncIna219<esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>, ina219::calibration::UnCalibrated>")
+    let cargo = generated(artifacts, "Cargo.toml")
+    assert cargo.contains("ina219 = \"0.2.0\"")
+}
+
+test "ina219 async snapshot uses async driver on shared i2c" {
+    let src = r#"# esp32gorge
+<project name="ina219_async" chip="esp32c3" runtime="async" />
+<console output="uart" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+# devices
+<ina219 id="monitor" bus="$i2c0" address="0x4F" />
+<bq27220 id="gauge" bus="$i2c0" address="0x55" />
+# services
+"#
+    let artifacts = lower(resolve_src(src)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("let mut __gorge_monitor = ina219::AsyncIna219::new(embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(__gorge_i2c0_bus), ina219::address::Address::from_byte(79).unwrap()).await.unwrap();")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("pub monitor: ina219::AsyncIna219<embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice<'static, embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>, ina219::calibration::UnCalibrated>")
+}
+
 test "es8311 async snapshot awaits i2c, i2s, and transfers" {
     let src = ES8311_SRC.replace("runtime=\"blocking\"", "runtime=\"async\"")
     let artifacts = lower(resolve_src(src)?)?
