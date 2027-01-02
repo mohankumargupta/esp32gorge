@@ -1,0 +1,112 @@
+namespace esp32gorge.backend.esphal
+
+// SSD1680 e-paper emitter. Builds an epdsi EpdDriver over the SPI bus device
+// plus DC/RST/BUSY pins and exposes a small per-device wrapper in
+// src/drivers/ssd1680.rs with init done at construction.
+
+pub fn ssd1680_wrapper_type(id: str) -> str {
+    "crate::drivers::ssd1680::Ssd1680_${id}"
+}
+
+fn ssd1680_panel_ident(panel: str) -> str {
+    if panel == "gdey0213b74" {
+        return "GDEY0213B74"
+    }
+    if panel == "gdey0266z90" {
+        return "GDEY0266Z90"
+    }
+    if panel == "gdey0266t90" {
+        return "GDEY0266T90"
+    }
+    "GDEM0213B74"
+}
+
+fn ssd1680_panel_width(panel: str) -> str {
+    if panel == "gdey0266z90" || panel == "gdey0266t90" {
+        return "152"
+    }
+    "122"
+}
+
+fn ssd1680_panel_height(panel: str) -> str {
+    if panel == "gdey0266z90" || panel == "gdey0266t90" {
+        return "296"
+    }
+    "250"
+}
+
+pub fn emit_ssd1680_module_chunk(
+    device: esp32gorge.core.BusDeviceComponent,
+    shared: bool,
+) -> str {
+    let template = r##"// Generated SSD1680 e-paper driver for '@ID@'.
+use epdsi::prelude::*;
+
+#[allow(non_camel_case_types)]
+pub struct Ssd1680_@ID@ {
+    epd: EpdDriver<SpiBusWrapper<@BUS_TYPE@, esp_hal::gpio::Output<'static>, esp_hal::gpio::Output<'static>, esp_hal::gpio::Input<'static>>, Ssd1680Controller, @PANEL@>,
+    delay: esp_hal::delay::Delay,
+}
+
+#[allow(non_camel_case_types)]
+#[derive(Debug)]
+pub enum Ssd1680_@ID@Error {
+    Bus,
+}
+
+impl Ssd1680_@ID@ {
+    const WIDTH: u32 = @WIDTH@;
+    const HEIGHT: u32 = @HEIGHT@;
+
+    pub(crate) fn new(
+        spi: @BUS_TYPE@,
+        dc: esp_hal::gpio::Output<'static>,
+        rst: esp_hal::gpio::Output<'static>,
+        busy: esp_hal::gpio::Input<'static>,
+    ) -> Result<Self, Ssd1680_@ID@Error> {
+        let bus = SpiBusWrapper::new(spi, dc, rst, busy);
+        let controller = Ssd1680Controller::for_panel::<@PANEL@>()
+            .with_refresh_mode(Ssd1680RefreshMode::Full);
+        let mut epd = EpdBuilder::<_, @PANEL@>::new(controller).build(bus);
+        let mut delay = esp_hal::delay::Delay::new();
+        epd.init(&mut delay).map_err(|_| Ssd1680_@ID@Error::Bus)?;
+        Ok(Self { epd, delay })
+    }
+
+    pub fn clear_frame(&mut self, channel: ColorChannel, pattern: u8) -> Result<(), Ssd1680_@ID@Error> {
+        self.epd.clear_frame(channel, pattern).map_err(|_| Ssd1680_@ID@Error::Bus)
+    }
+
+    /// Resets the full-panel window and cursor, then writes `data` to `channel`.
+    pub fn write_frame(&mut self, channel: ColorChannel, data: &[u8]) -> Result<(), Ssd1680_@ID@Error> {
+        self.epd.set_window(0, 0, Self::WIDTH - 1, Self::HEIGHT - 1).map_err(|_| Ssd1680_@ID@Error::Bus)?;
+        self.epd.set_cursor(0, 0).map_err(|_| Ssd1680_@ID@Error::Bus)?;
+        self.epd.write_frame(channel, data).map_err(|_| Ssd1680_@ID@Error::Bus)
+    }
+
+    /// Writes a full-panel frame to `channel` and triggers a refresh.
+    pub fn display_frame(&mut self, channel: ColorChannel, data: &[u8]) -> Result<(), Ssd1680_@ID@Error> {
+        self.write_frame(channel, data)?;
+        self.refresh()
+    }
+
+    pub fn refresh(&mut self) -> Result<(), Ssd1680_@ID@Error> {
+        self.epd.refresh(&mut self.delay).map_err(|_| Ssd1680_@ID@Error::Bus)
+    }
+
+    pub fn sleep(&mut self) -> Result<(), Ssd1680_@ID@Error> {
+        self.epd.sleep(&mut self.delay).map_err(|_| Ssd1680_@ID@Error::Bus)
+    }
+}
+
+"##;
+    let bus_type = ili9341_spi_device_type(shared)
+    let panel = ssd1680_panel_ident(device.panel)
+    let width = ssd1680_panel_width(device.panel)
+    let height = ssd1680_panel_height(device.panel)
+    let text = template.replace("@ID@", device.id)
+    let text = text.replace("@BUS_TYPE@", bus_type)
+    let text = text.replace("@PANEL@", panel)
+    let text = text.replace("@WIDTH@", width)
+    text.replace("@HEIGHT@", height)
+}

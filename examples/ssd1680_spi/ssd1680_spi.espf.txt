@@ -1,0 +1,17 @@
+====================
+SSD1680 SPI E-PAPER EXAMPLE
+====================
+
+# esp32gorge
+  <project name="ssd1680_spi"
+           chip="esp32c3"
+           runtime="blocking" />
+  <console output="uart" />
+
+# peripherals
+  <spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="4MHz" />
+
+# devices
+  <ssd1680 id="epd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" busy="gpio3" panel="gdem0213b74" />
+
+# services

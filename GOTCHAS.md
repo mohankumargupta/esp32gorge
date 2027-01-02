@@ -80,6 +80,26 @@ Notes about pitfalls found while adding devices and running tests.
 - Pin `gpio8` is a strapping pin on esp32c3 (resolver warning). Use a
   non-strapping pin such as `gpio1` for `pa` in examples.
 
+## SSD1680 E-Paper (SPI, epdsi)
+
+- `<ssd1680>` needs `cs`, `dc`, `rst`, and `busy` pins and a `panel` attribute.
+  Supported panels are `gdem0213b74` (default, 122x250 mono), `gdey0213b74`
+  (122x250 mono), `gdey0266z90` (152x296 tri-color), and `gdey0266t90`
+  (152x296 mono).
+- The driver is blocking only (the epdsi `blocking` feature). The generated
+  wrapper in `src/drivers/ssd1680.rs` does `epd.init(...)` in `new()` and keeps
+  an internal `esp_hal::delay::Delay` for `refresh()`/`sleep()`.
+- `write_frame` resets the full-panel window and cursor before writing. Frame
+  rows are byte-aligned: 122 px panels use 16 bytes per row (4000 bytes total),
+  152 px panels use 19 bytes per row.
+- The virtual part `e2e/parts/ssd1680.wasm` uses CS=GPIO7, SCK=GPIO6,
+  MOSI=GPIO10, DC=GPIO5, RST=GPIO4, BUSY=GPIO3. It holds BUSY low (idle) and
+  models a 122x250 monochrome panel.
+- `part epd render` returns 4000 bytes in 16-byte rows. Black pixel `(x, y)`
+  is bit `7 - (x % 8)` of byte `y * 16 + (x / 8)`, 1 = black.
+- The example sets black pixels `(0,0)`, `(1,0)`, and `(121,249)`. That gives
+  first byte `0xC0`, last byte `0x40`, and byte sum `0x100`.
+
 ## Virtual OLED E2E (`e2e/examples/ssd1306_i2c`)
 
 - The virtual part `e2e/parts/ssd1306.wasm` uses SCL=GPIO6 and SDA=GPIO5.

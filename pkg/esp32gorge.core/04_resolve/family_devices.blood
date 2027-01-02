@@ -161,6 +161,8 @@ pub fn resolve_device_element(
     // Display control pins and panel size.
     let dc: Option<u8> = Option.None
     let rst: Option<u8> = Option.None
+    let busy: Option<u8> = Option.None
+    let panel: str = ""
     let width: Option<u16> = Option.None
     let height: Option<u16> = Option.None
     let extra_ok: bool = true
@@ -173,10 +175,42 @@ pub fn resolve_device_element(
                 extra_ok = false
             }
         }
-        if contract.optional_rst {
+        if contract.requires_rst {
+            let pin = claim_pin_attr(mut board, el, "rst", PinCap.Output, subs)
+            if pin is .Some(pin_number) {
+                rst = Option.Some(pin_number)
+            } else {
+                extra_ok = false
+            }
+        } else if contract.optional_rst {
             let pin = claim_optional_pin_attr(mut board, el, "rst", PinCap.Output, subs)
             if pin is .Some(pin_number) {
                 rst = Option.Some(pin_number)
+            }
+        }
+        if contract.requires_busy {
+            let pin = claim_pin_attr(mut board, el, "busy", PinCap.Input, subs)
+            if pin is .Some(pin_number) {
+                busy = Option.Some(pin_number)
+            } else {
+                extra_ok = false
+            }
+        }
+    }
+    if contract.has_panel {
+        panel = "gdem0213b74"
+        let panel_text = optional_attr(el, "panel", subs)
+        if panel_text is .Some(value) {
+            if value == "gdem0213b74" || value == "gdey0213b74"
+                || value == "gdey0266z90" || value == "gdey0266t90" {
+                panel = value.clone()
+            } else {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "panel '${value}' is not supported by <${tag}>; use gdem0213b74, gdey0213b74, gdey0266z90, or gdey0266t90",
+                )
+                extra_ok = false
             }
         }
     }
@@ -272,6 +306,8 @@ pub fn resolve_device_element(
         cs: cs,
         dc: dc,
         rst: rst,
+        busy: busy,
+        panel: panel,
         width: width,
         height: height,
         span: el.span,

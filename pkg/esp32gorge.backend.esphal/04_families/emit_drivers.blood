@@ -82,6 +82,7 @@ fn driver_tag(kind: esp32gorge.core.DriverKind) -> str {
         esp32gorge.core.DriverKind.Mhz19b => "mhz19b",
         esp32gorge.core.DriverKind.Ili9341 => "ili9341",
         esp32gorge.core.DriverKind.Ssd1306 => "ssd1306",
+        esp32gorge.core.DriverKind.Ssd1680 => "ssd1680",
     }
 }
 
@@ -124,6 +125,34 @@ fn device_doc(device: esp32gorge.core.BusDeviceComponent, bus_id: str) -> str {
             ""
         }
         return "From `.espf.txt`: `<ili9341 id=\"${device.id}\" bus=\"${espf_ref_text(bus_id)}\"${cs}${dc}${rst}${width}${height} />`"
+    }
+    if device.kind == esp32gorge.core.DriverKind.Ssd1680 {
+        let cs = if device.cs is .Some(pin) {
+            " cs=\"gpio${pin}\""
+        } else {
+            ""
+        }
+        let dc = if device.dc is .Some(pin) {
+            " dc=\"gpio${pin}\""
+        } else {
+            ""
+        }
+        let rst = if device.rst is .Some(pin) {
+            " rst=\"gpio${pin}\""
+        } else {
+            ""
+        }
+        let busy = if device.busy is .Some(pin) {
+            " busy=\"gpio${pin}\""
+        } else {
+            ""
+        }
+        let panel = if device.panel.len() > 0 {
+            " panel=\"${device.panel}\""
+        } else {
+            ""
+        }
+        return "From `.espf.txt`: `<ssd1680 id=\"${device.id}\" bus=\"${espf_ref_text(bus_id)}\"${cs}${dc}${rst}${busy}${panel} />`"
     }
     if device.kind == esp32gorge.core.DriverKind.Ssd1306 {
         let address = if device.address is .Some(value) {
@@ -260,6 +289,7 @@ fn device_rust_type(
             "mipidsi::Display<${ili9341_di_type(shared)}, mipidsi::models::ILI9341Rgb565, ${ili9341_rst_type(device)}>"
         }
         esp32gorge.core.DriverKind.Ssd1306 => ssd1306_display_type(device, shared, runtime),
+        esp32gorge.core.DriverKind.Ssd1680 => ssd1680_wrapper_type(device.id),
     }
 }
 
@@ -376,6 +406,18 @@ pub fn emit_bus_device(
             }
             out.deps.push(crate_dep("embedded-hal-bus", []))
             out.deps.push(crate_dep("static_cell", []))
+            out.deps.push(crate_dep("embedded-graphics", []))
+        }
+        esp32gorge.core.DriverKind.Ssd1680 => {
+            let cs_pin = addr_text(device.cs)
+            let dc_pin = addr_text(device.dc)
+            let rst_pin = addr_text(device.rst)
+            let busy_pin = addr_text(device.busy)
+            let bus_arg = ili9341_bus_expr(bus_id, cs_pin, shared, runtime)
+            let wrapper = ssd1680_wrapper_type(device.id)
+            out.init_stmts.push("let ${local} = ${wrapper}::new(${bus_arg}, Output::new(peripherals.GPIO${dc_pin}, Level::Low, OutputConfig::default()), Output::new(peripherals.GPIO${rst_pin}, Level::High, OutputConfig::default()), Input::new(peripherals.GPIO${busy_pin}, InputConfig::default().with_pull(esp_hal::gpio::Pull::Down))).unwrap();")
+            out.extra_files.push(esp32gorge.core.Artifact.new("src/drivers/ssd1680.rs", emit_ssd1680_module_chunk(device, shared)))
+            out.deps.push(crate_dep("embedded-hal-bus", []))
             out.deps.push(crate_dep("embedded-graphics", []))
         }
         esp32gorge.core.DriverKind.Ssd1306 => {

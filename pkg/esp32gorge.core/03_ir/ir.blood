@@ -92,6 +92,8 @@ pub struct BusDeviceComponent {
     pub cs: Option<u8>,
     pub dc: Option<u8>,
     pub rst: Option<u8>,
+    pub busy: Option<u8>,
+    pub panel: str,
     pub width: Option<u16>,
     pub height: Option<u16>,
     pub span: SpanId,

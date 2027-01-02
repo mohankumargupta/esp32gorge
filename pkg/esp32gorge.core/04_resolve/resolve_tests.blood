@@ -1311,3 +1311,35 @@ test "rejects invalid es8311 buses and addresses" {
     assert diag_has(diags, ResolveErrorKind.BusKindMismatch)
     assert diag_has(diags, ResolveErrorKind.UnknownBus)
 }
+
+test "resolves ssd1680 and rejects bad panel or missing pins" {
+    let src = r#"# esp32gorge
+<project name="epaper" chip="esp32c3" runtime="blocking" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="4MHz" />
+# devices
+<ssd1680 id="epd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" busy="gpio3" panel="gdey0266t90" />
+<ssd1680 id="bad" bus="$spi2" cs="gpio1" dc="gpio2" rst="gpio3" busy="gpio4" panel="nope" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diag_has(diags, ResolveErrorKind.InvalidValue)
+    assert ir.components.len() == 2
+    let dev = ir.components[1].clone()
+    match dev {
+        Component.BusDevice(device) => {
+            assert device.kind == DriverKind.Ssd1680
+            assert device.bus_id == "spi2"
+            assert device.cs == Option.Some(7u8)
+            assert device.dc == Option.Some(5u8)
+            assert device.rst == Option.Some(4u8)
+            assert device.busy == Option.Some(3u8)
+            assert device.panel == "gdey0266t90"
+        }
+        _ => {
+            assert false
+        }
+    }
+}

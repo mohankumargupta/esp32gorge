@@ -1325,3 +1325,57 @@ test "es8311 async snapshot awaits i2c, i2s, and transfers" {
     assert driver.contains("transfer.wait_async().await;")
     assert !driver.contains("transfer.wait();")
 }
+
+const SSD1680_SPI_SRC: str = r#"# esp32gorge
+<project name="ssd1680_spi" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="4MHz" />
+# devices
+<ssd1680 id="epd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" busy="gpio3" panel="gdey0266t90" />
+# services
+"#
+
+test "ssd1680 blocking snapshot emits epdsi driver on exclusive spi" {
+    let artifacts = lower(resolve_src(SSD1680_SPI_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("let __gorge_epd = crate::drivers::ssd1680::Ssd1680_epd::new(embedded_hal_bus::spi::ExclusiveDevice::new_no_delay(__gorge_spi2, Output::new(peripherals.GPIO7, Level::High, OutputConfig::default())).unwrap(), Output::new(peripherals.GPIO5, Level::Low, OutputConfig::default()), Output::new(peripherals.GPIO4, Level::High, OutputConfig::default()), Input::new(peripherals.GPIO3, InputConfig::default().with_pull(esp_hal::gpio::Pull::Down))).unwrap();")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("/// From `.espf.txt`: `<ssd1680 id=\"epd\" bus=\"$$spi2\" cs=\"gpio7\" dc=\"gpio5\" rst=\"gpio4\" busy=\"gpio3\" panel=\"gdey0266t90\" />`")
+    assert ctx.contains("pub epd: crate::drivers::ssd1680::Ssd1680_epd")
+    assert generated(artifacts, "src/drivers/mod.rs") == "pub mod ssd1680;\n"
+    let driver = generated(artifacts, "src/drivers/ssd1680.rs")
+    assert driver.contains("pub struct Ssd1680_epd")
+    assert driver.contains("use epdsi::prelude::*;")
+    assert driver.contains("EpdDriver<SpiBusWrapper<embedded_hal_bus::spi::ExclusiveDevice<esp_hal::spi::master::Spi<'static, esp_hal::Blocking>, esp_hal::gpio::Output<'static>, embedded_hal_bus::spi::NoDelay>, esp_hal::gpio::Output<'static>, esp_hal::gpio::Output<'static>, esp_hal::gpio::Input<'static>>, Ssd1680Controller, GDEY0266T90>")
+    assert driver.contains("Ssd1680Controller::for_panel::<GDEY0266T90>()")
+    assert driver.contains("let bus = SpiBusWrapper::new(spi, dc, rst, busy);")
+    assert driver.contains("pub fn write_frame(&mut self, channel: ColorChannel, data: &[u8])")
+    assert driver.contains("pub fn display_frame(&mut self, channel: ColorChannel, data: &[u8])")
+    assert driver.contains("pub fn refresh(&mut self)")
+    let cargo = generated(artifacts, "Cargo.toml")
+    assert cargo.contains("epdsi = \"0.10.7\"")
+    assert cargo.contains("embedded-graphics = \"0.8.2\"")
+    assert cargo.contains("embedded-hal-bus = \"0.3.0\"")
+}
+
+test "ssd1680 snapshot uses default panel and shared spi RefCellDevice" {
+    let src = r#"# esp32gorge
+<project name="ssd1680_shared" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="4MHz" />
+# devices
+<tmp123 id="temp" bus="$spi2" cs="gpio8" />
+<ssd1680 id="epd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" busy="gpio3" />
+# services
+"#
+    let artifacts = lower(resolve_src(src)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    assert platform.contains("Ssd1680_epd::new(embedded_hal_bus::spi::RefCellDevice::new(__gorge_spi2_bus, Output::new(peripherals.GPIO7, Level::High, OutputConfig::default()), esp_hal::delay::Delay::new()).unwrap(),")
+    let ctx = generated(artifacts, "src/context.rs")
+    assert ctx.contains("panel=\"gdem0213b74\"")
+    let driver = generated(artifacts, "src/drivers/ssd1680.rs")
+    assert driver.contains("Ssd1680Controller, GDEM0213B74>")
+    assert driver.contains("Ssd1680Controller::for_panel::<GDEM0213B74>()")
+}

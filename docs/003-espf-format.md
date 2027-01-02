@@ -428,7 +428,31 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
 - The driver supports blocking and async runtimes, on exclusive or shared I2C
   buses. Async projects enable the `ssd1306` crate's `async` feature.
 
-### 2.10c I2S Audio Codec (`# peripherals` `<i2s>`, `# devices` `<es8311>`)
+### 2.10d SPI E-Paper Displays (`# devices` `<ssd1680>`)
+
+- `<ssd1680 id="epd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" busy="gpio3" panel="gdem0213b74" />`
+  binds an SSD1680 e-paper panel to an `<spi>` bus.
+- `id`, `bus`, `cs`, `dc`, `rst`, and `busy` are required. All four pins are
+  claimed exclusively. `busy` is an input with a pull-down; SSD1680 BUSY is
+  active high.
+- `panel` selects the epdsi panel model and its geometry. Supported panels are
+  `gdem0213b74` (default, 122 x 250 monochrome), `gdey0213b74` (122 x 250
+  monochrome), `gdey0266z90` (152 x 296 tri-color), and `gdey0266t90`
+  (152 x 296 monochrome). Other values fail Stage 2 with `InvalidValue`.
+- The device uses the `epdsi` crate and is exposed on `Context` as the field
+  `ctx.<id>` of type `Ssd1680_<id>` from the generated `src/drivers/ssd1680.rs`.
+  It is initialized during startup with the full refresh mode. Methods are
+  `clear_frame(channel, pattern)`, `write_frame(channel, &[u8])` (resets the
+  full-panel window and cursor first), `display_frame(channel, &[u8])` (write
+  then refresh), `refresh()`, and `sleep()`. Draw into an `epdsi::PageBuffer`
+  (with `embedded-graphics`) and pass its byte slice to `write_frame`. The
+  generated `Cargo.toml` includes `epdsi`, `embedded-graphics`, and
+  `embedded-hal-bus`.
+- The driver is blocking only, matching the epdsi `blocking` feature. It
+  supports exclusive and shared SPI buses; an exclusive bus is wrapped in an
+  `ExclusiveDevice`, and a shared bus in a `RefCellDevice`.
+
+### 2.10c I2S Audio Codec (`# peripherals` `<i2s>`, `<es8311>`)
 
 - `<i2s id="i2s0" bclk="gpio4" ws="gpio5" dout="gpio10" din="gpio3" sample_rate="16kHz" />`
   declares an I2S master bus. `id`, `bclk`, `ws`, and `dout` are required

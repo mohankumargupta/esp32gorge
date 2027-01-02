@@ -65,4 +65,10 @@ pub const ESP_HAL_DRIVERS: Vec<EspHalDriverSpec> = [
         version: "0.10.0",
         async_feature: "async",
     },
+    EspHalDriverSpec {
+        kind: esp32gorge.core.DriverKind.Ssd1680,
+        crate_name: "epdsi",
+        version: "0.10.7",
+        async_feature: "",
+    },
 ]

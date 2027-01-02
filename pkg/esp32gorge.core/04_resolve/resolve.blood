@@ -7,7 +7,7 @@ namespace esp32gorge.core
 fn is_bus_device_tag(tag: str) -> bool {
     tag == "tmp102" || tag == "sht31" || tag == "ads1115" || tag == "ina219"
         || tag == "bq27220" || tag == "tmp123" || tag == "mhz19b" || tag == "ili9341"
-        || tag == "ssd1306"
+        || tag == "ssd1306" || tag == "ssd1680"
 }
 
 fn attr_tag_known(tag: str) -> bool {
@@ -89,6 +89,9 @@ fn attr_allowed(tag: str, name: str) -> bool {
         return name == "id" || name == "server" || name == "port" || name == "timeout_ms"
     }
     if is_bus_device_tag(tag) {
+        if tag == "ssd1680" && (name == "busy" || name == "panel") {
+            return true
+        }
         return name == "id" || name == "bus" || name == "address" || name == "cs"
             || name == "dc" || name == "rst" || name == "width" || name == "height"
     }

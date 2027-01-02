@@ -48,6 +48,19 @@ test "driver contracts carry bus, addresses, and mode flags" {
     assert oled.has_size
     assert oled.blocking
     assert oled.async
+
+    let epd = driver_contract(DriverKind.Ssd1680).get()?
+    assert epd.bus == BusKind.Spi
+    assert epd.addresses == []
+    assert epd.requires_cs
+    assert epd.requires_dc
+    assert epd.requires_rst
+    assert !epd.optional_rst
+    assert epd.requires_busy
+    assert epd.has_panel
+    assert !epd.has_size
+    assert epd.blocking
+    assert !epd.async
 }
 
 test "maps device tags to DriverKind" {
@@ -55,7 +68,8 @@ test "maps device tags to DriverKind" {
     assert driver_kind_for_tag("mhz19b") == Option.Some(DriverKind.Mhz19b)
     assert driver_kind_for_tag("missing") == Option.None
     assert driver_kind_for_tag("ina219") == Option.Some(DriverKind.Ina219)
-    assert driver_contracts().len() == 9
+    assert driver_contracts().len() == 10
     assert driver_kind_for_tag("ili9341") == Option.Some(DriverKind.Ili9341)
     assert driver_kind_for_tag("ssd1306") == Option.Some(DriverKind.Ssd1306)
+    assert driver_kind_for_tag("ssd1680") == Option.Some(DriverKind.Ssd1680)
 }
