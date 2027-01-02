@@ -16,6 +16,21 @@ test "topological order follows edges and is deterministic" {
     assert order == Option.Some([0u32, 1u32, 2u32, 3u32, 4u32])
 }
 
+test "topological order follows edges over insertion order" {
+    let dag = InitDag.new()
+    let dev = dag.add_node(InitStage.DeviceOrChannel, "dev")
+    let bus = dag.add_node(InitStage.BusOrTimer, "bus")
+    dag.add_edge(bus, dev)
+    assert dag.topo_order() == Option.Some([1u32, 0u32])
+}
+
+test "topological order rejects an edge to a missing node" {
+    let dag = InitDag.new()
+    let hal = dag.add_node(InitStage.HalInit, "hal")
+    dag.add_edge(hal, 42u32)
+    assert dag.topo_order().is_none()
+}
+
 test "topological order reports a cycle" {
     let dag = InitDag.new()
     let a = dag.add_node(InitStage.BusOrTimer, "a")

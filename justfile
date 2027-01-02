@@ -40,6 +40,47 @@ lint:
 
 verify: check lint test generate-check
 
+check-generated:
+    @set -e; \
+    for espf in examples/es8311_audio/es8311_audio.espf.txt examples/tmp123_spi/tmp123_spi.espf.txt examples/tmp123_spi_async/tmp123_spi_async.espf.txt; do \
+        echo "check-generated: $espf"; \
+        blood run esp32gorge.cli.main -- build "$espf"; \
+        (cd "$(dirname "$espf")/build" && cargo check); \
+    done; \
+    tmp="$(mktemp -d)"; \
+    trap 'rm -rf "$tmp"' EXIT; \
+    mkdir -p "$tmp/src"; \
+    printf '%s\n' \
+        '# esp32gorge' \
+        '<project name="es8311_async_check" chip="esp32c3" runtime="async" />' \
+        '<console output="uart" />' \
+        '# peripherals' \
+        '<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />' \
+        '<i2s id="i2s0" bclk="gpio4" ws="gpio5" dout="gpio10" din="gpio3" sample_rate="16kHz" />' \
+        '# devices' \
+        '<es8311 id="codec" bus="$i2s0" i2c="$i2c0" address="0x18" pa="gpio1" />' \
+        '# services' \
+        > "$tmp/es8311_async_check.espf.txt"; \
+    printf '%s\n' \
+        'use crate::Context;' \
+        '' \
+        'pub async fn run(mut ctx: Context) -> ! {' \
+        '    let block = [0i16; 16];' \
+        '    let mut recorded = [0i16; 16];' \
+        '    let _ = ctx.codec.play(&block).await;' \
+        '    let _ = ctx.codec.record(&mut recorded).await;' \
+        '    let _ = ctx.codec.set_volume(0.0).await;' \
+        '    let _ = ctx.codec.mute(false).await;' \
+        '    ctx.codec.set_amplifier(true);' \
+        '    loop {' \
+        '        ctx.delay.sleep_ms(1000).await;' \
+        '    }' \
+        '}' \
+        > "$tmp/src/app.rs"; \
+    echo "check-generated: async es8311"; \
+    blood run esp32gorge.cli.main -- build "$tmp/es8311_async_check.espf.txt"; \
+    (cd "$tmp/build" && cargo check)
+
 pkg *ARGS:
     blood pkg {{ARGS}}
 

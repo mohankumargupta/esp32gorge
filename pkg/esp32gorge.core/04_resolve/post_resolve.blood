@@ -1,0 +1,9 @@
+namespace esp32gorge.core
+
+// Single post-resolve hook: cross-component wiring and validation that need
+// the complete component list. Families keep their own check bodies; only this
+// function is called from `resolve`.
+pub fn post_resolve(mut ir: SystemIR) needs { Ledger } {
+    link_ws2812_edges(mut ir)
+    validate_codec_buses(ir)
+}

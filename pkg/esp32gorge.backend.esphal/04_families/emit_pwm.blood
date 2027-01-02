@@ -8,15 +8,15 @@ pub fn emit_pwm_timer(timer: esp32gorge.core.PwmTimerComponent) -> ComponentEmis
     out.imports.push("use esp_hal::ledc::timer::TimerIFace;")
     out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
     if timer.timer == 0u8 {
-        out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_ledc_cell: static_cell::StaticCell<esp_hal::ledc::Ledc<'static>> = static_cell::StaticCell::new();")
+        out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${ledc_local()}_cell: static_cell::StaticCell<esp_hal::ledc::Ledc<'static>> = static_cell::StaticCell::new();")
     }
-    out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_timer_${timer.id}_cell: static_cell::StaticCell<esp_hal::ledc::timer::Timer<'static, esp_hal::ledc::LowSpeed>> = static_cell::StaticCell::new();")
+    out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${timer_local(timer.id)}_cell: static_cell::StaticCell<esp_hal::ledc::timer::Timer<'static, esp_hal::ledc::LowSpeed>> = static_cell::StaticCell::new();")
     if timer.timer == 0u8 {
-        out.init_stmts.push("let mut __gorge_ledc = __gorge_ledc_cell.init(esp_hal::ledc::Ledc::new(peripherals.LEDC));")
-        out.init_stmts.push("__gorge_ledc.set_global_slow_clock(esp_hal::ledc::LSGlobalClkSource::APBClk);")
+        out.init_stmts.push("let mut ${ledc_local()} = ${ledc_local()}_cell.init(esp_hal::ledc::Ledc::new(peripherals.LEDC));")
+        out.init_stmts.push("${ledc_local()}.set_global_slow_clock(esp_hal::ledc::LSGlobalClkSource::APBClk);")
     }
-    out.init_stmts.push("let __gorge_timer_${timer.id} = __gorge_timer_${timer.id}_cell.init(__gorge_ledc.timer::<esp_hal::ledc::LowSpeed>(esp_hal::ledc::timer::Number::Timer${timer.timer}));")
-    out.init_stmts.push("let _ = __gorge_timer_${timer.id}.configure(esp_hal::ledc::timer::config::Config { duty: esp_hal::ledc::timer::config::Duty::Duty${timer.duty_bits}Bit, clock_source: esp_hal::ledc::timer::LSClockSource::APBClk, frequency: esp_hal::time::Rate::from_hz(${timer.frequency_hz}) });")
+    out.init_stmts.push("let ${timer_local(timer.id)} = ${timer_local(timer.id)}_cell.init(${ledc_local()}.timer::<esp_hal::ledc::LowSpeed>(esp_hal::ledc::timer::Number::Timer${timer.timer}));")
+    out.init_stmts.push("let _ = ${timer_local(timer.id)}.configure(esp_hal::ledc::timer::config::Config { duty: esp_hal::ledc::timer::config::Duty::Duty${timer.duty_bits}Bit, clock_source: esp_hal::ledc::timer::LSClockSource::APBClk, frequency: esp_hal::time::Rate::from_hz(${timer.frequency_hz}) });")
     out
 }
 
@@ -73,9 +73,9 @@ pub fn emit_pwm_channel(channel: esp32gorge.core.PwmChannelComponent) -> Compone
     field.doc = "From `.espf.txt`: `<pwm id=\"${channel.id}\" timer=\"${espf_ref_text(channel.timer_id)}\" gpio=\"gpio${channel.pin}\" channel=\"${channel.channel}\" duty=\"${channel.duty_pct}\" />`"
     out.context_field = Option.Some(field)
     out.imports.push("use esp_hal::ledc::channel::ChannelIFace;")
-    let local = "__gorge_${channel.id}"
-    out.init_stmts.push("let mut ${local} = __gorge_ledc.channel::<esp_hal::ledc::LowSpeed>(esp_hal::ledc::channel::Number::Channel${channel.channel}, peripherals.GPIO${channel.pin});")
-    out.init_stmts.push("let _ = ${local}.configure(esp_hal::ledc::channel::config::Config { timer: &*__gorge_timer_${channel.timer_id}, duty_pct: ${channel.duty_pct}, drive_mode: esp_hal::gpio::DriveMode::PushPull });")
+    let local = component_local(channel.id)
+    out.init_stmts.push("let mut ${local} = ${ledc_local()}.channel::<esp_hal::ledc::LowSpeed>(esp_hal::ledc::channel::Number::Channel${channel.channel}, peripherals.GPIO${channel.pin});")
+    out.init_stmts.push("let _ = ${local}.configure(esp_hal::ledc::channel::config::Config { timer: &*${timer_local(channel.timer_id)}, duty_pct: ${channel.duty_pct}, drive_mode: esp_hal::gpio::DriveMode::PushPull });")
     out.init_stmts.push("let ${local} = crate::pwm::Pwm::new(${local});")
     out.extra_files.push(esp32gorge.core.Artifact.new("src/pwm.rs", emit_pwm_module()))
     out

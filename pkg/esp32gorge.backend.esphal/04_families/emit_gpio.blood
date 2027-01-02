@@ -95,7 +95,7 @@ pub fn emit_gpio_component(
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
     out.imports.push("#[allow(unused_imports)]\nuse esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};")
-    let local = "__gorge_${comp.id}"
+    let local = component_local(comp.id)
     let rust_type = ""
     let wrapped = false
     if comp.role == esp32gorge.core.GpioRole.Led {

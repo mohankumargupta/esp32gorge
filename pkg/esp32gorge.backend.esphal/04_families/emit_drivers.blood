@@ -4,7 +4,7 @@ namespace esp32gorge.backend.esphal
 // explicit so adding a driver without an emitter fails at compile time.
 
 fn i2c_device_bus_expr(bus_id: str, shared: bool, runtime: esp32gorge.core.ExecutionModel) -> str {
-    let local = "__gorge_${bus_id}"
+    let local = component_local(bus_id)
     if shared {
         let shared_ref = "${local}_bus"
         if is_async(runtime) {
@@ -18,11 +18,11 @@ fn i2c_device_bus_expr(bus_id: str, shared: bool, runtime: esp32gorge.core.Execu
 fn tmp123_bus_expr(bus_id: str, cs_pin: str, shared: bool, runtime: esp32gorge.core.ExecutionModel) -> str {
     if shared {
         if is_async(runtime) {
-            return "embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice::new(__gorge_${bus_id}_bus, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default()))"
+            return "embassy_embedded_hal::shared_bus::asynch::spi::SpiDevice::new(${bus_ref_local(bus_id)}, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default()))"
         }
-        return "embedded_hal_bus::spi::RefCellDevice::new(__gorge_${bus_id}_bus, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default()), esp_hal::delay::Delay::new()).unwrap()"
+        return "embedded_hal_bus::spi::RefCellDevice::new(${bus_ref_local(bus_id)}, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default()), esp_hal::delay::Delay::new()).unwrap()"
     }
-    "__gorge_${bus_id}"
+    "${component_local(bus_id)}"
 }
 
 fn tmp123_cs_arg(cs_pin: str, shared: bool) -> str {
@@ -38,9 +38,9 @@ fn device_bus_expr(kind: esp32gorge.core.DriverKind, bus_id: str, shared: bool, 
         esp32gorge.core.DriverKind.Sht31 => i2c_device_bus_expr(bus_id, shared, runtime),
         esp32gorge.core.DriverKind.Ads1115 => i2c_device_bus_expr(bus_id, shared, runtime),
         esp32gorge.core.DriverKind.Bq27220 => i2c_device_bus_expr(bus_id, shared, runtime),
-        esp32gorge.core.DriverKind.Tmp123 => "__gorge_${bus_id}",
-        esp32gorge.core.DriverKind.Mhz19b => "__gorge_${bus_id}",
-        esp32gorge.core.DriverKind.Ili9341 => "__gorge_${bus_id}",
+        esp32gorge.core.DriverKind.Tmp123 => "${component_local(bus_id)}",
+        esp32gorge.core.DriverKind.Mhz19b => "${component_local(bus_id)}",
+        esp32gorge.core.DriverKind.Ili9341 => "${component_local(bus_id)}",
         esp32gorge.core.DriverKind.Ssd1306 => i2c_device_bus_expr(bus_id, shared, runtime),
     }
 }
@@ -178,7 +178,7 @@ fn ili9341_bus_expr(bus_id: str, cs_pin: str, shared: bool, runtime: esp32gorge.
     if shared {
         return tmp123_bus_expr(bus_id, cs_pin, shared, runtime)
     }
-    "embedded_hal_bus::spi::ExclusiveDevice::new_no_delay(__gorge_${bus_id}, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default())).unwrap()"
+    "embedded_hal_bus::spi::ExclusiveDevice::new_no_delay(${component_local(bus_id)}, Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default())).unwrap()"
 }
 
 fn ssd1306_size_type(device: esp32gorge.core.BusDeviceComponent) -> str {
@@ -287,7 +287,7 @@ pub fn emit_bus_device(
     runtime: esp32gorge.core.ExecutionModel,
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
-    let local = "__gorge_${device.id}"
+    let local = component_local(device.id)
     let kind = device.kind
     let rust_type = device_rust_type(device, bus_id, shared, runtime)
     let field = ContextField.new(device.id, rust_type)
@@ -349,14 +349,14 @@ pub fn emit_bus_device(
             } else {
                 "320"
             }
-            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_${device.id}_buf: static_cell::StaticCell<[u8; 512]> = static_cell::StaticCell::new();")
-            out.init_stmts.push("let __gorge_${device.id}_di = mipidsi::interface::SpiInterface::new(${bus_arg}, Output::new(peripherals.GPIO${dc_pin}, Level::Low, OutputConfig::default()), __gorge_${device.id}_buf.init([0u8; 512]));")
-            out.init_stmts.push("let mut __gorge_${device.id}_delay = esp_hal::delay::Delay::new();")
-            let builder = "mipidsi::Builder::new(mipidsi::models::ILI9341Rgb565, __gorge_${device.id}_di).display_size(${width_px}, ${height_px})"
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${local}_buf: static_cell::StaticCell<[u8; 512]> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${local}_di = mipidsi::interface::SpiInterface::new(${bus_arg}, Output::new(peripherals.GPIO${dc_pin}, Level::Low, OutputConfig::default()), ${local}_buf.init([0u8; 512]));")
+            out.init_stmts.push("let mut ${local}_delay = esp_hal::delay::Delay::new();")
+            let builder = "mipidsi::Builder::new(mipidsi::models::ILI9341Rgb565, ${local}_di).display_size(${width_px}, ${height_px})"
             if device.rst is .Some(pin) {
-                out.init_stmts.push("let ${local} = ${builder}.reset_pin(Output::new(peripherals.GPIO${pin}, Level::High, OutputConfig::default())).init(&mut __gorge_${device.id}_delay).unwrap();")
+                out.init_stmts.push("let ${local} = ${builder}.reset_pin(Output::new(peripherals.GPIO${pin}, Level::High, OutputConfig::default())).init(&mut ${local}_delay).unwrap();")
             } else {
-                out.init_stmts.push("let ${local} = ${builder}.init(&mut __gorge_${device.id}_delay).unwrap();")
+                out.init_stmts.push("let ${local} = ${builder}.init(&mut ${local}_delay).unwrap();")
             }
             out.deps.push(CargoDep { name: "embedded-hal-bus", version: "0.3.0", features: [] })
             out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })

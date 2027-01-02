@@ -25,10 +25,11 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
     }
 
     let emissions: Vec<ComponentEmission> = []
-    let comp_nodes: Vec<u32> = []
+    let node_by_component: Vec<Option<u32>> = []
     let i: u64 = 0
     while i < ir.components.len() {
         let comp = ir.components[i].clone()
+        node_by_component.push(Option.None)
         match comp {
             esp32gorge.core.Component.Gpio(gpio) => {
                 let emission = emit_gpio_component(gpio, runtime)
@@ -36,7 +37,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.I2cBus(bus) => {
                 let shared = ir.bus_device_count(bus.id) > 1u64
@@ -46,7 +47,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 let stage = if shared { InitStage.SharedBusCell } else { InitStage.BusOrTimer }
                 let node = dag.add_node(stage, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.SpiBus(bus) => {
                 let shared = ir.bus_device_count(bus.id) > 1u64
@@ -56,7 +57,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 let stage = if shared { InitStage.SharedBusCell } else { InitStage.BusOrTimer }
                 let node = dag.add_node(stage, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.UartBus(bus) => {
                 let id = bus.id.clone()
@@ -64,7 +65,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.BusOrTimer, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.I2sBus(bus) => {
                 let id = bus.id.clone()
@@ -72,7 +73,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.BusOrTimer, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.BusDevice(device) => {
                 let shared = ir.bus_device_count(device.bus_id) > 1u64
@@ -82,7 +83,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.PwmTimer(timer) => {
                 let id = timer.id.clone()
@@ -90,7 +91,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.BusOrTimer, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.PwmChannel(channel) => {
                 let id = channel.id.clone()
@@ -98,7 +99,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.AdcChannel(channel) => {
                 let id = channel.id.clone()
@@ -106,7 +107,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.OneWireBus(bus) => {
                 let id = bus.id.clone()
@@ -114,7 +115,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.SharedBusCell, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.Ds18b20(sensor) => {
                 let id = sensor.id.clone()
@@ -122,7 +123,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.Ws2812(strip) => {
                 let id = strip.id.clone()
@@ -130,7 +131,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.Es8311(codec) => {
                 let id = codec.id.clone()
@@ -141,7 +142,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.Wifi(wifi) => {
                 let id = wifi.id.clone()
@@ -149,7 +150,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
             esp32gorge.core.Component.Ntp(ntp) => {
                 let id = ntp.id.clone()
@@ -157,7 +158,7 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 record_emission(mut emissions, mut emission, id)
                 let node = dag.add_node(InitStage.DeviceOrChannel, id)
                 dag.add_edge(anchor, node)
-                comp_nodes.push(node)
+                node_by_component[i] = Option.Some(node)
             }
         }
         i = i + 1
@@ -168,15 +169,24 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
         let ir_edge = ir.edges[e]
         let from_index = ir_edge.from.id.to_u64()
         let to_index = ir_edge.to.id.to_u64()
-        if from_index < comp_nodes.len() && to_index < comp_nodes.len() {
-            dag.add_edge(comp_nodes[to_index], comp_nodes[from_index])
+        if from_index >= node_by_component.len() || to_index >= node_by_component.len() {
+            fail esp32gorge.core.LowerError.EdgeTargetMissing
         }
+        let .Some(from_node) = node_by_component[from_index] else {
+            fail esp32gorge.core.LowerError.EdgeTargetMissing
+        }
+        let .Some(to_node) = node_by_component[to_index] else {
+            fail esp32gorge.core.LowerError.EdgeTargetMissing
+        }
+        dag.add_edge(to_node, from_node)
         e = e + 1
     }
 
     let bind = dag.add_node(InitStage.ContextBind, "context")
-    for node in comp_nodes {
-        dag.add_edge(node, bind)
+    for entry in node_by_component {
+        if entry is .Some(node) {
+            dag.add_edge(node, bind)
+        }
     }
     let order = dag.topo_order()
     let .Some(schedule) = order else { fail esp32gorge.core.LowerError.InitCycle }

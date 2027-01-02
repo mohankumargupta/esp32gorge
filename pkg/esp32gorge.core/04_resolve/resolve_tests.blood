@@ -1142,6 +1142,34 @@ test "rejects shared i2c and second codec on one i2s bus" {
     assert diag_has(diags, ResolveErrorKind.I2sBusFull)
 }
 
+test "post_resolve links ws2812 edges and validates codec buses" {
+    let ws = r#"# esp32gorge
+<project name="ws" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<ws2812 id="strip" gpio="gpio8" length="8" />
+<ws2812 id="strip2" gpio="gpio4" length="16" />
+# services
+"#
+    let outcome = resolve_source(ws, SubstitutionMap.new())?
+    assert outcome.0.edges.len() == 1
+    assert outcome.0.edges[0].from == NodeId { id: 1u32 }
+    assert outcome.0.edges[0].to == NodeId { id: 0u32 }
+
+    let codec = r#"# esp32gorge
+<project name="codec" chip="esp32c3" runtime="blocking" />
+# peripherals
+<i2c id="i2c0" sda="gpio6" scl="gpio7" frequency="400kHz" />
+<i2s id="i2s0" bclk="gpio4" ws="gpio5" dout="gpio10" din="gpio3" />
+# devices
+<tmp102 id="temp" bus="$i2c0" address="0x48" />
+<es8311 id="codec" bus="$i2s0" i2c="$i2c0" address="0x18" pa="gpio1" />
+# services
+"#
+    let outcome2 = resolve_source(codec, SubstitutionMap.new())?
+    assert diag_has(outcome2.1, ResolveErrorKind.I2cBusConflict)
+}
+
 test "rejects invalid es8311 buses and addresses" {
     let src = r#"# esp32gorge
 <project name="bad_codec_attrs" chip="esp32c3" runtime="blocking" />

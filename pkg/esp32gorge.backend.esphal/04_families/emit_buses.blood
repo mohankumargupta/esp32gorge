@@ -71,7 +71,7 @@ pub fn emit_i2c_bus(
     runtime: esp32gorge.core.ExecutionModel,
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
-    let local = "__gorge_${bus.id}"
+    let local = component_local(bus.id)
     let peripheral = "I2C${bus.id[3..]}"
     let frequency = option_u32_text(bus.frequency_hz)
     let sda = option_u8_text(bus.sda)
@@ -83,11 +83,11 @@ pub fn emit_i2c_bus(
     out.init_stmts.push("let ${local} = ${expr};")
     if shared {
         if is_async(runtime) {
-            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_bus_${bus.id}: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>> = static_cell::StaticCell::new();")
-            out.init_stmts.push("let ${local}_bus = __gorge_bus_${bus.id}.init(embassy_sync::mutex::Mutex::new(${local}));")
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${bus_static_local(bus.id)}: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::i2c::master::I2c<'static, esp_hal::Async>>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${bus_ref_local(bus.id)} = ${bus_static_local(bus.id)}.init(embassy_sync::mutex::Mutex::new(${local}));")
         } else {
-            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_bus_${bus.id}: static_cell::StaticCell<core::cell::RefCell<esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();")
-            out.init_stmts.push("let ${local}_bus = __gorge_bus_${bus.id}.init(core::cell::RefCell::new(${local}));")
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${bus_static_local(bus.id)}: static_cell::StaticCell<core::cell::RefCell<esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${bus_ref_local(bus.id)} = ${bus_static_local(bus.id)}.init(core::cell::RefCell::new(${local}));")
         }
         add_shared_bus_deps(mut out, runtime)
     }
@@ -100,7 +100,7 @@ pub fn emit_spi_bus(
     runtime: esp32gorge.core.ExecutionModel,
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
-    let local = "__gorge_${bus.id}"
+    let local = component_local(bus.id)
     let peripheral = "SPI${bus.id[3..]}"
     let frequency = option_u32_text(bus.frequency_hz)
     let mode = option_u8_text(bus.spi_mode)
@@ -116,11 +116,11 @@ pub fn emit_spi_bus(
     out.init_stmts.push("let ${local} = ${expr};")
     if shared {
         if is_async(runtime) {
-            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_bus_${bus.id}: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::spi::master::Spi<'static, esp_hal::Async>>> = static_cell::StaticCell::new();")
-            out.init_stmts.push("let ${local}_bus = __gorge_bus_${bus.id}.init(embassy_sync::mutex::Mutex::new(${local}));")
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${bus_static_local(bus.id)}: static_cell::StaticCell<embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, esp_hal::spi::master::Spi<'static, esp_hal::Async>>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${bus_ref_local(bus.id)} = ${bus_static_local(bus.id)}.init(embassy_sync::mutex::Mutex::new(${local}));")
         } else {
-            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_bus_${bus.id}: static_cell::StaticCell<core::cell::RefCell<esp_hal::spi::master::Spi<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();")
-            out.init_stmts.push("let ${local}_bus = __gorge_bus_${bus.id}.init(core::cell::RefCell::new(${local}));")
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${bus_static_local(bus.id)}: static_cell::StaticCell<core::cell::RefCell<esp_hal::spi::master::Spi<'static, esp_hal::Blocking>>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${bus_ref_local(bus.id)} = ${bus_static_local(bus.id)}.init(core::cell::RefCell::new(${local}));")
         }
         add_shared_bus_deps(mut out, runtime)
     }
@@ -132,7 +132,7 @@ pub fn emit_uart_bus(
     runtime: esp32gorge.core.ExecutionModel,
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
-    let local = "__gorge_${bus.id}"
+    let local = component_local(bus.id)
     let peripheral = "UART${bus.id[4..]}"
     let baud = option_u32_text(bus.baud_rate)
     let tx = option_u8_text(bus.tx)

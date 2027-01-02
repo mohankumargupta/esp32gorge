@@ -196,7 +196,7 @@ pub fn emit_wifi_component(
     })
     out.pre_console_stmts.push("esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);")
     out.pre_console_stmts.push("esp_alloc::heap_allocator!(size: 36 * 1024);")
-    let local = "__gorge_${wifi.id}"
+    let local = component_local(wifi.id)
     out.init_stmts.push("let ${local} = crate::wifi_${wifi.id}::WifiStation::new(crate::wifi_${wifi.id}::WifiConfig { ssid: ${rust_string_literal(wifi.ssid)}, password: ${rust_string_literal(wifi.password)} });")
     out.init_stmts.push("let _ = ${local}.start(peripherals.WIFI, &spawner);")
     out.extra_files.push(esp32gorge.core.Artifact.new("src/wifi_${wifi.id}.rs", emit_wifi_module()))

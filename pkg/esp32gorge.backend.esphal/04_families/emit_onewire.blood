@@ -21,10 +21,10 @@ pub fn emit_onewire_bus(
     let out = ComponentEmission.empty()
     out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
     out.deps.push(CargoDep { name: "one-wire-bus", version: "1.0", features: [] })
-    out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_onewire_${bus.id}_cell: static_cell::StaticCell<critical_section::Mutex<core::cell::RefCell<one_wire_bus::OneWire<esp_hal::gpio::Flex<'static>>>>> = static_cell::StaticCell::new();")
-    out.init_stmts.push("let mut __gorge_onewire_${bus.id}_pin = esp_hal::gpio::Output::new(peripherals.GPIO${bus.pin}, esp_hal::gpio::Level::High, esp_hal::gpio::OutputConfig::default().with_drive_mode(esp_hal::gpio::DriveMode::OpenDrain).with_pull(esp_hal::gpio::Pull::Up)).into_flex();")
-    out.init_stmts.push("__gorge_onewire_${bus.id}_pin.set_input_enable(true);")
-    out.init_stmts.push("let __gorge_onewire_${bus.id}: ${ds18b20_bus_type()} = __gorge_onewire_${bus.id}_cell.init(critical_section::Mutex::new(core::cell::RefCell::new(one_wire_bus::OneWire::new(__gorge_onewire_${bus.id}_pin).unwrap())));")
+    out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${onewire_local(bus.id)}_cell: static_cell::StaticCell<critical_section::Mutex<core::cell::RefCell<one_wire_bus::OneWire<esp_hal::gpio::Flex<'static>>>>> = static_cell::StaticCell::new();")
+    out.init_stmts.push("let mut ${onewire_local(bus.id)}_pin = esp_hal::gpio::Output::new(peripherals.GPIO${bus.pin}, esp_hal::gpio::Level::High, esp_hal::gpio::OutputConfig::default().with_drive_mode(esp_hal::gpio::DriveMode::OpenDrain).with_pull(esp_hal::gpio::Pull::Up)).into_flex();")
+    out.init_stmts.push("${onewire_local(bus.id)}_pin.set_input_enable(true);")
+    out.init_stmts.push("let ${onewire_local(bus.id)}: ${ds18b20_bus_type()} = ${onewire_local(bus.id)}_cell.init(critical_section::Mutex::new(core::cell::RefCell::new(one_wire_bus::OneWire::new(${onewire_local(bus.id)}_pin).unwrap())));")
     out
 }
 
@@ -39,7 +39,7 @@ pub fn emit_ds18b20_device(
     out.context_field = Option.Some(field)
     out.deps.push(CargoDep { name: "one-wire-bus", version: "1.0", features: [] })
     out.deps.push(CargoDep { name: "ds18b20", version: "1.0", features: [] })
-    out.init_stmts.push("let __gorge_${device.id} = ${rust_type}::new(__gorge_onewire_${device.bus_id}, ${device.ordinal}).unwrap();")
+    out.init_stmts.push("let ${component_local(device.id)} = ${rust_type}::new(${onewire_local(device.bus_id)}, ${device.ordinal}).unwrap();")
     out.extra_files.push(esp32gorge.core.Artifact.new("src/drivers/ds18b20.rs", emit_ds18b20_module_chunk(device, runtime)))
     out
 }

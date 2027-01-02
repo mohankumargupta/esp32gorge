@@ -51,6 +51,11 @@ pub fn InitDag.add_edge(mut dag: InitDag, from: u32, to: u32) {
 // Returns None when the graph contains a cycle.
 pub fn InitDag.topo_order(dag: InitDag) -> Option<Vec<u32>> {
     let count = dag.nodes.len()
+    for edge in dag.edges {
+        if edge.from.to_u64() >= count || edge.to.to_u64() >= count {
+            return Option.None
+        }
+    }
     let indegree: Vec<u32> = []
     let emitted: Vec<bool> = []
     let i: u64 = 0

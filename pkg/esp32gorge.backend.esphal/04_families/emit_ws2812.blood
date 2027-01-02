@@ -29,20 +29,20 @@ pub fn emit_ws2812_channel(
     out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
     if strip.channel == 0u8 {
         if is_async(runtime) {
-            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_rmt_cell: static_cell::StaticCell<esp_hal::rmt::Rmt<'static, esp_hal::Async>> = static_cell::StaticCell::new();")
-            out.init_stmts.push("let __gorge_rmt = __gorge_rmt_cell.init(esp_hal::rmt::Rmt::new(peripherals.RMT, esp_hal::rmt::RmtConfig::default()).unwrap().into_async());")
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${rmt_local()}_cell: static_cell::StaticCell<esp_hal::rmt::Rmt<'static, esp_hal::Async>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${rmt_local()} = ${rmt_local()}_cell.init(esp_hal::rmt::Rmt::new(peripherals.RMT, esp_hal::rmt::RmtConfig::default()).unwrap().into_async());")
         } else {
-            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic __gorge_rmt_cell: static_cell::StaticCell<esp_hal::rmt::Rmt<'static>> = static_cell::StaticCell::new();")
-            out.init_stmts.push("let __gorge_rmt = __gorge_rmt_cell.init(esp_hal::rmt::Rmt::new(peripherals.RMT, esp_hal::rmt::RmtConfig::default()).unwrap());")
+            out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${rmt_local()}_cell: static_cell::StaticCell<esp_hal::rmt::Rmt<'static>> = static_cell::StaticCell::new();")
+            out.init_stmts.push("let ${rmt_local()} = ${rmt_local()}_cell.init(esp_hal::rmt::Rmt::new(peripherals.RMT, esp_hal::rmt::RmtConfig::default()).unwrap());")
         }
     }
-    let local = "__gorge_${strip.id}"
+    let local = component_local(strip.id)
     let channel_call = if is_async(runtime) {
         "async_tx_channel"
     } else {
         "tx_channel"
     }
-    out.init_stmts.push("let ${local}_tx = __gorge_rmt.${channel_call}(peripherals.RMT_CH${strip.channel}, esp_hal::rmt::TxConfig::default().with_tick_rate(esp_hal::time::Rate::from_mhz(10))).unwrap().with_pin(peripherals.GPIO${strip.pin});")
+    out.init_stmts.push("let ${local}_tx = ${rmt_local()}.${channel_call}(peripherals.RMT_CH${strip.channel}, esp_hal::rmt::TxConfig::default().with_tick_rate(esp_hal::time::Rate::from_mhz(10))).unwrap().with_pin(peripherals.GPIO${strip.pin});")
     out.init_stmts.push("let ${local} = ${rust_type}::new(${local}_tx);")
     out.extra_files.push(esp32gorge.core.Artifact.new("src/drivers/ws2812.rs", emit_ws2812_module_chunk(strip, runtime)))
     out

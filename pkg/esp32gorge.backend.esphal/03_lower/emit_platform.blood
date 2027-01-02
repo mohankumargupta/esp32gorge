@@ -119,7 +119,7 @@ pub fn emit_platform(
     }
     for em in emissions {
         if em.context_field is .Some(field) {
-            args.push("__gorge_${field.name}")
+            args.push(component_local(field.name))
         }
     }
     let a: u64 = 0

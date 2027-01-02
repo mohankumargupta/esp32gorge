@@ -57,8 +57,8 @@ pub fn emit_es8311_device(
     field.doc = es8311_doc(codec)
     out.context_field = Option.Some(field)
 
-    let local = "__gorge_${codec.id}"
-    let i2s_local = "__gorge_${bus.id}"
+    let local = component_local(codec.id)
+    let i2s_local = component_local(bus.id)
     let tx_local = "${local}_tx"
     let tx_buf_local = "${local}_tx_buf"
 
@@ -82,7 +82,7 @@ pub fn emit_es8311_device(
     }
 
     let await_suffix = es8311_runtime_await(runtime)
-    let i2c_local = "__gorge_${codec.i2c_id}"
+    let i2c_local = component_local(codec.i2c_id)
     out.init_stmts.push("let ${local} = ${rust_type}::new(${i2c_local}, ${tx_local}, ${tx_buf_local}, ${rx_arg}, ${rx_buf_arg}, ${pa_arg})${await_suffix}.unwrap();")
 
     out.extra_files.push(esp32gorge.core.Artifact.new(
@@ -179,6 +179,11 @@ impl Es8311_@ID@ {
         }
     }
 
+    /// Writes mono `samples` as stereo frames through the I2S TX DMA buffer.
+    ///
+    /// In async projects, do not cancel or drop this future mid-transfer
+    /// (for example with `select` or a timeout). Dropping it drops the in-flight
+    /// I2S transfer, DMA buffer, and handle, and the codec cannot play again.
     pub @ASYNC@fn play(&mut self, samples: &[i16]) -> Result<(), Es8311_@ID@Error> {
         if samples.is_empty() {
             return Ok(());
@@ -225,6 +230,12 @@ impl Es8311_@ID@ {
         result
     }
 
+    /// Reads the left channel into `samples` and returns the sample count.
+    ///
+    /// Reads at most one DMA buffer per call: 512 stereo frames (2048 bytes),
+    /// so `samples` should hold at least 512 elements for full transfers.
+    /// In async projects, do not cancel or drop this future mid-transfer;
+    /// dropping it loses the in-flight I2S transfer, DMA buffer, and handle.
     pub @ASYNC@fn record(&mut self, samples: &mut [i16]) -> Result<usize, Es8311_@ID@Error> {
         let Some(rx) = self.rx.take() else {
             return Err(Es8311_@ID@Error::NoRecord);

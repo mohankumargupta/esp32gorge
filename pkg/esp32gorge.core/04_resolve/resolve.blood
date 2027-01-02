@@ -24,6 +24,88 @@ fn validate_attributes(project: RawESP32Project) needs { Ledger } {
     }
 }
 
+fn resolve_peripheral_element(
+    el: RawElement,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+    pwm_ready: bool,
+    ledc_index: u8,
+) -> u8 needs { Ledger } {
+    if el.tag == "i2c" {
+        resolve_i2c(el, subs, mut board, mut ir)
+    } else if el.tag == "spi" {
+        resolve_spi(el, subs, mut board, mut ir)
+    } else if el.tag == "uart" {
+        resolve_uart(el, subs, mut board, mut ir)
+    } else if el.tag == "i2s" {
+        resolve_i2s_element(el, subs, mut board, mut ir)
+    } else if el.tag == "onewire" {
+        resolve_onewire_element(el, subs, mut board, mut ir)
+    } else if el.tag == "ledc" {
+        if pwm_ready {
+            return resolve_ledc_element(el, subs, ledc_index, mut ir)
+        }
+    } else if el.tag == "wifi" {
+        resolve_wifi_element(el, subs, mut ir)
+    } else if el.tag == "gpio" {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.UnknownTag,
+            "<gpio> is not a peripheral; declare it in # devices",
+        )
+    } else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.UnknownTag,
+            "unknown peripheral tag <${el.tag}>",
+        )
+    }
+    ledc_index
+}
+
+fn resolve_device_section_element(
+    el: RawElement,
+    subs: SubstitutionMap,
+    mut board: ChipBoard,
+    mut ir: SystemIR,
+    pwm_ready: bool,
+) needs { Ledger } {
+    if el.tag == "led" || el.tag == "button" || el.tag == "gpio" {
+        resolve_gpio_element(el, subs, mut board, mut ir)
+    } else if el.tag == "pwm" {
+        if pwm_ready {
+            resolve_pwm_element(el, subs, mut board, mut ir)
+        }
+    } else if el.tag == "adc" {
+        resolve_adc_element(el, subs, mut board, mut ir)
+    } else if el.tag == "ws2812" {
+        resolve_ws2812_element(el, subs, mut board, mut ir)
+    } else if el.tag == "ds18b20" {
+        resolve_ds18b20_element(el, subs, mut ir)
+    } else if el.tag == "es8311" {
+        resolve_es8311_element(el, subs, mut board, mut ir)
+    } else {
+        resolve_device_element(el, subs, mut board, mut ir)
+    }
+}
+
+fn resolve_service_element(
+    el: RawElement,
+    subs: SubstitutionMap,
+    mut ir: SystemIR,
+) needs { Ledger } {
+    if el.tag == "ntp" {
+        resolve_ntp_element(el, subs, mut ir)
+    } else {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.UnknownTag,
+            "unknown service tag <${el.tag}>",
+        )
+    }
+}
+
 pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR needs { Ledger } {
     let policy = resolve_policy(project, subs)
     validate_attributes(project)
@@ -54,35 +136,7 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
         let i: u64 = 0
         while i < section.elements.len() {
             let el = section.elements[i]
-            if el.tag == "i2c" {
-                resolve_i2c(el, subs, mut board, mut ir)
-            } else if el.tag == "spi" {
-                resolve_spi(el, subs, mut board, mut ir)
-            } else if el.tag == "uart" {
-                resolve_uart(el, subs, mut board, mut ir)
-            } else if el.tag == "i2s" {
-                resolve_i2s_element(el, subs, mut board, mut ir)
-            } else if el.tag == "onewire" {
-                resolve_onewire_element(el, subs, mut board, mut ir)
-            } else if el.tag == "ledc" {
-                if pwm_ready {
-                    ledc_index = resolve_ledc_element(el, subs, ledc_index, mut ir)
-                }
-            } else if el.tag == "wifi" {
-                resolve_wifi_element(el, subs, mut ir)
-            } else if el.tag == "gpio" {
-                Ledger.emit_error(
-                    el.span,
-                    ResolveErrorKind.UnknownTag,
-                    "<gpio> is not a peripheral; declare it in # devices",
-                )
-            } else {
-                Ledger.emit_error(
-                    el.span,
-                    ResolveErrorKind.UnknownTag,
-                    "unknown peripheral tag <${el.tag}>",
-                )
-            }
+            ledc_index = resolve_peripheral_element(el, subs, mut board, mut ir, pwm_ready, ledc_index)
             i = i + 1
         }
     }
@@ -93,23 +147,7 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
         let i: u64 = 0
         while i < section.elements.len() {
             let el = section.elements[i]
-            if el.tag == "led" || el.tag == "button" || el.tag == "gpio" {
-                resolve_gpio_element(el, subs, mut board, mut ir)
-            } else if el.tag == "pwm" {
-                if pwm_ready {
-                    resolve_pwm_element(el, subs, mut board, mut ir)
-                }
-            } else if el.tag == "adc" {
-                resolve_adc_element(el, subs, mut board, mut ir)
-            } else if el.tag == "ws2812" {
-                resolve_ws2812_element(el, subs, mut board, mut ir)
-            } else if el.tag == "ds18b20" {
-                resolve_ds18b20_element(el, subs, mut ir)
-            } else if el.tag == "es8311" {
-                resolve_es8311_element(el, subs, mut board, mut ir)
-            } else {
-                resolve_device_element(el, subs, mut board, mut ir)
-            }
+            resolve_device_section_element(el, subs, mut board, mut ir, pwm_ready)
             i = i + 1
         }
     }
@@ -120,21 +158,12 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
         let i: u64 = 0
         while i < section.elements.len() {
             let el = section.elements[i]
-            if el.tag == "ntp" {
-                resolve_ntp_element(el, subs, mut ir)
-            } else {
-                Ledger.emit_error(
-                    el.span,
-                    ResolveErrorKind.UnknownTag,
-                    "unknown service tag <${el.tag}>",
-                )
-            }
+            resolve_service_element(el, subs, mut ir)
             i = i + 1
         }
     }
 
-    link_ws2812_edges(mut ir)
-    validate_codec_buses(ir)
+    post_resolve(mut ir)
     ir
 }
 

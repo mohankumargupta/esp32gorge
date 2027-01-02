@@ -10,7 +10,7 @@ pub fn emit_i2s_bus(
     runtime: esp32gorge.core.ExecutionModel,
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
-    let local = "__gorge_${bus.id}"
+    let local = component_local(bus.id)
     let peripheral = "I2S${bus.id[3..]}"
     let config = "esp_hal::i2s::master::TdmConfig::new_tdm_philips().with_signal_loopback(true).with_sample_rate(esp_hal::time::Rate::from_hz(${bus.sample_rate_hz})).with_data_format(esp_hal::i2s::master::DataFormat::Data16Channel16).with_channels(esp_hal::i2s::master::Channels::STEREO)"
     let expr = "esp_hal::i2s::master::I2s::new(peripherals.${peripheral}, peripherals.DMA_CH${bus.dma_channel}, ${config}).unwrap()"

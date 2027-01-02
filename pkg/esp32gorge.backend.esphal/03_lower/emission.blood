@@ -28,6 +28,36 @@ pub fn espf_ref_text(id: str) -> str {
     out
 }
 
+// Shared `__gorge_*` local names. Every emitter builds cross-component names
+// through these helpers so a rename can never drift between emitters.
+pub fn component_local(id: str) -> str {
+    "__gorge_${id}"
+}
+
+pub fn bus_static_local(id: str) -> str {
+    "__gorge_bus_${id}"
+}
+
+pub fn bus_ref_local(id: str) -> str {
+    "${component_local(id)}_bus"
+}
+
+pub fn onewire_local(id: str) -> str {
+    "__gorge_onewire_${id}"
+}
+
+pub fn timer_local(id: str) -> str {
+    "__gorge_timer_${id}"
+}
+
+pub fn ledc_local() -> str {
+    "__gorge_ledc"
+}
+
+pub fn rmt_local() -> str {
+    "__gorge_rmt"
+}
+
 @derive(std.Eq, std.Show)
 pub struct ComponentEmission {
     pub id: str,

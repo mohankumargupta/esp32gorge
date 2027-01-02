@@ -1203,6 +1203,30 @@ test "es8311 blocking snapshot emits i2s, dma buffers, and driver module" {
     assert !driver.contains("write_async")
 }
 
+test "es8311 codec init references the i2s bus local and context arg" {
+    let artifacts = lower(resolve_src(ES8311_SRC)?)?
+    let platform = generated(artifacts, "src/platform.rs")
+    let bus_local = component_local("i2s0")
+    let codec_local = component_local("codec")
+    let i2c_local = component_local("i2c0")
+    assert platform.contains("let ${bus_local} = esp_hal::i2s::master::I2s::new(")
+    assert platform.contains("let ${codec_local}_tx = ${bus_local}.i2s_tx")
+    assert platform.contains("let ${codec_local} = crate::drivers::es8311::Es8311_codec::new(${i2c_local}, ")
+    assert platform.contains("Context::new(${codec_local});")
+}
+
+test "lower rejects an edge with a bad component id" {
+    let ir = resolve_src(BLINKY_SRC)?
+    ir.add_edge(esp32gorge.core.NodeId { id: 7u32 }, esp32gorge.core.NodeId { id: 0u32 })
+    let failed: Option<esp32gorge.core.LowerError> = try {
+        let _ = lower(ir)?
+        Option.None
+    } catch {
+        err => Option.Some(err)
+    }
+    assert failed == Option.Some(esp32gorge.core.LowerError.EdgeTargetMissing)
+}
+
 test "es8311 async snapshot awaits i2c, i2s, and transfers" {
     let src = ES8311_SRC.replace("runtime=\"blocking\"", "runtime=\"async\"")
     let artifacts = lower(resolve_src(src)?)?

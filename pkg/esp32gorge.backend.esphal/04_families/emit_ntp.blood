@@ -373,7 +373,7 @@ pub fn emit_ntp_component(ntp: esp32gorge.core.NtpComponent) -> ComponentEmissio
         version: "0.11.0",
         features: [],
     })
-    out.init_stmts.push("let __gorge_${ntp.id} = crate::ntp_${ntp.id}::NtpClient::new(__gorge_${ntp.wifi_id}.stack(), crate::ntp_${ntp.id}::NtpConfig { server: ${rust_string_literal(ntp.server)}, port: ${ntp.port}, timeout_ms: ${ntp.timeout_ms} });")
+    out.init_stmts.push("let ${component_local(ntp.id)} = crate::ntp_${ntp.id}::NtpClient::new(${component_local(ntp.wifi_id)}.stack(), crate::ntp_${ntp.id}::NtpConfig { server: ${rust_string_literal(ntp.server)}, port: ${ntp.port}, timeout_ms: ${ntp.timeout_ms} });")
     out.extra_files.push(esp32gorge.core.Artifact.new("src/ntp_${ntp.id}.rs", emit_ntp_module()))
     out
 }

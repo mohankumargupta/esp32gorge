@@ -7,6 +7,13 @@ Notes about pitfalls found while adding devices and running tests.
 - Use `BLOOD_CPU=generic blood` instead of `blood`.
 - Run other Blood commands through `justfile` targets (for example `just verify`, `just generate`).
 
+## Generated Rust emitter templates
+
+- `just verify` only checks text snapshots. After you change a driver template
+  (for example `emit_es8311.blood`, `emit_onewire.blood`, `emit_ws2812.blood`,
+  or `raw_drivers.blood`), run `just check-generated`. It generates blocking and
+  async projects and runs `cargo check` on them.
+
 ## SSD1306 (I2C)
 
 - `ssd1306` 0.10.0 does not accept a generic size. The resolver accepts only
@@ -50,9 +57,15 @@ Notes about pitfalls found while adding devices and running tests.
   `dma_rx_buffer!(2048)` per codec and stored back after each transfer. Do not
   swap these for stream-buffer macros without checking static descriptor reuse.
 - The virtual part `e2e/parts/es8311.wasm` reports `playing=true` only after a
-  full 100 ms level window, and reports `level-dbfs=-99` before that. In e2e
-  tests, wait for a second `es8311 playing` log before checking `part codec
-  state`.
+  full 100 ms level window, and reports `level-dbfs=-99` before that. E2E tests
+  poll `part codec state` until `playing=true` instead of counting log lines.
+- `play` and `record` move the I2S TX/RX handles and DMA buffers into the
+  transfer and restore them on normal and `Err` return paths. In async projects,
+  never cancel or drop a `play(...).await` or `record(...).await` future
+  mid-transfer (for example with `select` or a timeout): dropping it drops the
+  in-flight transfer and loses the handle and buffer.
+- `record(&mut [i16])` reads at most one DMA buffer per call: 512 stereo frames
+  (2048 bytes).
 - `part codec input set:tone-hz=880` makes its microphone emit a -12 dBFS test
   tone in place of host audio; `0` turns the tone off.
 - Pin `gpio8` is a strapping pin on esp32c3 (resolver warning). Use a
