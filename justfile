@@ -42,7 +42,7 @@ verify: check lint test generate-check
 
 check-generated:
     @set -e; \
-    for espf in examples/es8311_audio/es8311_audio.espf.txt examples/tmp123_spi/tmp123_spi.espf.txt examples/tmp123_spi_async/tmp123_spi_async.espf.txt examples/ina219_i2c/ina219_i2c.espf.txt examples/ssd1680_spi/ssd1680_spi.espf.txt; do \
+    for espf in examples/es8311_audio/es8311_audio.espf.txt examples/tmp123_spi/tmp123_spi.espf.txt examples/tmp123_spi_async/tmp123_spi_async.espf.txt examples/ina219_i2c/ina219_i2c.espf.txt examples/ssd1680_spi/ssd1680_spi.espf.txt examples/ssd1680_ws29_spi/ssd1680_ws29_spi.espf.txt; do \
         echo "check-generated: $espf"; \
         blood run esp32gorge.cli.main -- build "$espf"; \
         (cd "$(dirname "$espf")/build" && cargo check); \

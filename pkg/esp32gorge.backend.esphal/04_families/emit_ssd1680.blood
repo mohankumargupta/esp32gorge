@@ -18,6 +18,9 @@ fn ssd1680_panel_ident(panel: str) -> str {
     if panel == "gdey0266t90" {
         return "GDEY0266T90"
     }
+    if panel == "waveshare29v2" {
+        return "Waveshare29V2"
+    }
     "GDEM0213B74"
 }
 
@@ -25,14 +28,36 @@ fn ssd1680_panel_width(panel: str) -> str {
     if panel == "gdey0266z90" || panel == "gdey0266t90" {
         return "152"
     }
+    if panel == "waveshare29v2" {
+        return "128"
+    }
     "122"
 }
 
 fn ssd1680_panel_height(panel: str) -> str {
-    if panel == "gdey0266z90" || panel == "gdey0266t90" {
+    if panel == "gdey0266z90" || panel == "gdey0266t90" || panel == "waveshare29v2" {
         return "296"
     }
     "250"
+}
+
+// epdsi does not ship the Waveshare 2.9 V2 panel, so the emitter defines it.
+// Full refresh uses the controller OTP waveform, matching GxEPD2_290_T94_V2.
+fn ssd1680_panel_defs(panel: str) -> str {
+    if panel == "waveshare29v2" {
+        return r##"// Waveshare 2.9" e-Paper Module V2 (128 x 296 mono, SSD1680Z8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Waveshare29V2;
+
+impl EpdPanel for Waveshare29V2 {
+    const WIDTH: u32 = 128;
+    const HEIGHT: u32 = 296;
+    const COLOR_MODE: ColorMode = ColorMode::BlackWhite;
+}
+
+"##
+    }
+    ""
 }
 
 pub fn emit_ssd1680_module_chunk(
@@ -42,7 +67,7 @@ pub fn emit_ssd1680_module_chunk(
     let template = r##"// Generated SSD1680 e-paper driver for '@ID@'.
 use epdsi::prelude::*;
 
-#[allow(non_camel_case_types)]
+@PANEL_DEFS@#[allow(non_camel_case_types)]
 pub struct Ssd1680_@ID@ {
     epd: EpdDriver<SpiBusWrapper<@BUS_TYPE@, esp_hal::gpio::Output<'static>, esp_hal::gpio::Output<'static>, esp_hal::gpio::Input<'static>>, Ssd1680Controller, @PANEL@>,
     delay: esp_hal::delay::Delay,
@@ -106,6 +131,7 @@ impl Ssd1680_@ID@ {
     let height = ssd1680_panel_height(device.panel)
     let text = template.replace("@ID@", device.id)
     let text = text.replace("@BUS_TYPE@", bus_type)
+    let text = text.replace("@PANEL_DEFS@", ssd1680_panel_defs(device.panel))
     let text = text.replace("@PANEL@", panel)
     let text = text.replace("@WIDTH@", width)
     text.replace("@HEIGHT@", height)

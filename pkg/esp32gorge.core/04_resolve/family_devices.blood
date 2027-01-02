@@ -202,13 +202,14 @@ pub fn resolve_device_element(
         let panel_text = optional_attr(el, "panel", subs)
         if panel_text is .Some(value) {
             if value == "gdem0213b74" || value == "gdey0213b74"
-                || value == "gdey0266z90" || value == "gdey0266t90" {
+                || value == "gdey0266z90" || value == "gdey0266t90"
+                || value == "waveshare29v2" {
                 panel = value.clone()
             } else {
                 Ledger.emit_error(
                     el.span,
                     ResolveErrorKind.InvalidValue,
-                    "panel '${value}' is not supported by <${tag}>; use gdem0213b74, gdey0213b74, gdey0266z90, or gdey0266t90",
+                    "panel '${value}' is not supported by <${tag}>; use gdem0213b74, gdey0213b74, gdey0266z90, gdey0266t90, or waveshare29v2",
                 )
                 extra_ok = false
             }

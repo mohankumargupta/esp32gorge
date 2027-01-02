@@ -1379,3 +1379,23 @@ test "ssd1680 snapshot uses default panel and shared spi RefCellDevice" {
     assert driver.contains("Ssd1680Controller, GDEM0213B74>")
     assert driver.contains("Ssd1680Controller::for_panel::<GDEM0213B74>()")
 }
+
+test "ssd1680 snapshot defines waveshare 2.9 v2 panel" {
+    let src = r#"# esp32gorge
+<project name="ssd1680_ws29" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="4MHz" />
+# devices
+<ssd1680 id="epd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" busy="gpio3" panel="waveshare29v2" />
+# services
+"#
+    let artifacts = lower(resolve_src(src)?)?
+    let driver = generated(artifacts, "src/drivers/ssd1680.rs")
+    assert driver.contains("pub struct Waveshare29V2;")
+    assert driver.contains("impl EpdPanel for Waveshare29V2 {")
+    assert driver.contains("const WIDTH: u32 = 128;")
+    assert driver.contains("const HEIGHT: u32 = 296;")
+    assert driver.contains("Ssd1680Controller::for_panel::<Waveshare29V2>()")
+    assert driver.contains("const WIDTH: u32 = 128;\n    const HEIGHT: u32 = 296;\n\n    pub(crate) fn new")
+}

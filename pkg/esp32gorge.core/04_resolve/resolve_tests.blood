@@ -1343,3 +1343,28 @@ test "resolves ssd1680 and rejects bad panel or missing pins" {
         }
     }
 }
+
+test "resolves ssd1680 waveshare 2.9 v2 panel" {
+    let src = r#"# esp32gorge
+<project name="epaper_ws29" chip="esp32c3" runtime="blocking" />
+# peripherals
+<spi id="spi2" sclk="gpio6" mosi="gpio10" mode="0" frequency="4MHz" />
+# devices
+<ssd1680 id="epd" bus="$spi2" cs="gpio7" dc="gpio5" rst="gpio4" busy="gpio3" panel="waveshare29v2" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.components.len() == 2
+    let dev = ir.components[1].clone()
+    match dev {
+        Component.BusDevice(device) => {
+            assert device.panel == "waveshare29v2"
+        }
+        _ => {
+            assert false
+        }
+    }
+}

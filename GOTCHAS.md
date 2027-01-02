@@ -84,8 +84,13 @@ Notes about pitfalls found while adding devices and running tests.
 
 - `<ssd1680>` needs `cs`, `dc`, `rst`, and `busy` pins and a `panel` attribute.
   Supported panels are `gdem0213b74` (default, 122x250 mono), `gdey0213b74`
-  (122x250 mono), `gdey0266z90` (152x296 tri-color), and `gdey0266t90`
-  (152x296 mono).
+  (122x250 mono), `gdey0266z90` (152x296 tri-color), `gdey0266t90`
+  (152x296 mono), and `waveshare29v2` (128x296 mono).
+- `waveshare29v2` is the Waveshare 2.9" e-Paper Module V2 (SSD1680Z8). epdsi
+  does not ship this panel, so the emitter defines `Waveshare29V2` in
+  `src/drivers/ssd1680.rs`. It sends no custom LUT; full refresh relies on the
+  controller OTP waveform, like GxEPD2_290_T94_V2. The Waveshare vendor demo
+  uploads a host LUT at init, so check real hardware.
 - The driver is blocking only (the epdsi `blocking` feature). The generated
   wrapper in `src/drivers/ssd1680.rs` does `epd.init(...)` in `new()` and keeps
   an internal `esp_hal::delay::Delay` for `refresh()`/`sleep()`.
@@ -93,12 +98,16 @@ Notes about pitfalls found while adding devices and running tests.
   rows are byte-aligned: 122 px panels use 16 bytes per row (4000 bytes total),
   152 px panels use 19 bytes per row.
 - The virtual part `e2e/parts/ssd1680.wasm` uses CS=GPIO7, SCK=GPIO6,
-  MOSI=GPIO10, DC=GPIO5, RST=GPIO4, BUSY=GPIO3. It holds BUSY low (idle) and
-  models a 122x250 monochrome panel.
-- `part epd render` returns 4000 bytes in 16-byte rows. Black pixel `(x, y)`
-  is bit `7 - (x % 8)` of byte `y * 16 + (x / 8)`, 1 = black.
-- The example sets black pixels `(0,0)`, `(1,0)`, and `(121,249)`. That gives
-  first byte `0xC0`, last byte `0x40`, and byte sum `0x100`.
+  MOSI=GPIO10, DC=GPIO5, RST=GPIO4, BUSY=GPIO3. It holds BUSY low (idle). Its
+  geometry follows the RAM window from `0x44`/`0x45`: a 296-row window selects
+  the 128x296 Waveshare 2.9 V2, any other window the 122x250 2.13 panel.
+- `part epd render` returns 4000 bytes for 122x250 or 4736 bytes for 128x296,
+  in 16-byte rows. Black pixel `(x, y)` is bit `7 - (x % 8)` of byte
+  `y * 16 + (x / 8)`, 1 = black.
+- The 122x250 example sets black pixels `(0,0)`, `(1,0)`, and `(121,249)`.
+  That gives first byte `0xC0`, last byte `0x40`, and byte sum `0x100`.
+- The 128x296 example sets black pixels `(0,0)`, `(1,0)`, and `(127,295)`.
+  That gives first byte `0xC0`, last byte `0x01`, and byte sum `0xC1`.
 
 ## Virtual OLED E2E (`e2e/examples/ssd1306_i2c`)
 

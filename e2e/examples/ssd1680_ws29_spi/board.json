@@ -1,0 +1,8 @@
+{
+  "parts": {
+    "epd": {
+      "module": "../../parts/ssd1680.wasm",
+      "pins": { "CS": 7, "SCK": 6, "MOSI": 10, "DC": 5, "RST": 4, "BUSY": 3 }
+    }
+  }
+}

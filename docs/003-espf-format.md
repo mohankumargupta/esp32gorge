@@ -437,8 +437,15 @@ Buses claim their pins linearly and claim their silicon block (`I2C0`, `SPI2`,
   active high.
 - `panel` selects the epdsi panel model and its geometry. Supported panels are
   `gdem0213b74` (default, 122 x 250 monochrome), `gdey0213b74` (122 x 250
-  monochrome), `gdey0266z90` (152 x 296 tri-color), and `gdey0266t90`
-  (152 x 296 monochrome). Other values fail Stage 2 with `InvalidValue`.
+  monochrome), `gdey0266z90` (152 x 296 tri-color), `gdey0266t90`
+  (152 x 296 monochrome), and `waveshare29v2` (Waveshare 2.9" e-Paper Module
+  V2, 128 x 296 monochrome, SSD1680Z8). Other values fail Stage 2 with
+  `InvalidValue`. epdsi does not ship the Waveshare 2.9 V2 panel, so the
+  emitter defines its `EpdPanel` type in `src/drivers/ssd1680.rs` with no
+  custom LUT; full refresh uses the controller OTP waveform, matching
+  GxEPD2_290_T94_V2. The vendor demo writes a host LUT at init; epdsi does not
+  do that for this panel, so check full refresh and refresh timing on real
+  hardware.
 - The device uses the `epdsi` crate and is exposed on `Context` as the field
   `ctx.<id>` of type `Ssd1680_<id>` from the generated `src/drivers/ssd1680.rs`.
   It is initialized during startup with the full refresh mode. Methods are
