@@ -8,11 +8,11 @@ pub fn default_policy() -> SystemPolicy {
         name: "",
         chip: "",
         runtime: ExecutionModel.Blocking,
-        console: ConsoleOutput.None,
-        logger: LoggerFormat.None,
+        console: ConsoleOutput.UsbSerialJtag,
+        logger: LoggerFormat.Log,
         panic: PanicHandler.Backtrace,
         alloc: false,
-        hal_unstable: false,
+        hal_unstable: true,
         psram: false,
         psram_size_mb: 0u8,
         psram_mode: "",
@@ -80,12 +80,30 @@ fn resolve_project_element(el: RawElement, subs: SubstitutionMap, mut policy: Sy
     }
 }
 
+pub fn project_span(project: RawESP32Project) -> SpanId {
+    let idx = section_index(project, "esp32gorge")
+    let .Some(si) = idx else { return SpanId { id: 0u32 } }
+    let section = project.sections[si]
+    let i: u64 = 0
+    while i < section.elements.len() {
+        if section.elements[i].tag == "project" {
+            return section.elements[i].span
+        }
+        i = i + 1
+    }
+    section.span
+}
+
 pub fn resolve_policy(project: RawESP32Project, subs: SubstitutionMap) -> SystemPolicy needs { Ledger } {
     let policy = default_policy()
     let idx = section_index(project, "esp32gorge")
     let .Some(si) = idx else { return policy }
     let section = project.sections[si]
     let project_count: u64 = 0
+    let console_count: u64 = 0
+    let logger_count: u64 = 0
+    let panic_count: u64 = 0
+    let hal_count: u64 = 0
     let memory_count: u64 = 0
     let memory_span = SpanId { id: 0u32 }
 
@@ -104,56 +122,92 @@ pub fn resolve_policy(project: RawESP32Project, subs: SubstitutionMap) -> System
                 resolve_project_element(el, subs, mut policy)
             }
         } else if el.tag == "console" {
-            let output = required_attr(el, "output", subs)
-            if output is .Some(text) {
-                if text == "uart" {
-                    policy.console = ConsoleOutput.Uart
-                } else if text == "usb-serial-jtag" {
-                    policy.console = ConsoleOutput.UsbSerialJtag
-                } else {
-                    Ledger.emit_error(
-                        el.span,
-                        ResolveErrorKind.UnknownConsole,
-                        "unknown console output '${text}'; expected 'uart' or 'usb-serial-jtag'",
-                    )
+            console_count = console_count + 1
+            if console_count > 1u64 {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "only one <console> element is allowed",
+                )
+            } else {
+                let output = required_attr(el, "output", subs)
+                if output is .Some(text) {
+                    if text == "uart" {
+                        policy.console = ConsoleOutput.Uart
+                    } else if text == "usb-serial-jtag" {
+                        policy.console = ConsoleOutput.UsbSerialJtag
+                    } else {
+                        Ledger.emit_error(
+                            el.span,
+                            ResolveErrorKind.UnknownConsole,
+                            "unknown console output '${text}'; expected 'uart' or 'usb-serial-jtag'",
+                        )
+                    }
                 }
             }
         } else if el.tag == "logger" {
-            let format = required_attr(el, "format", subs)
-            if format is .Some(text) {
-                if text == "log" {
-                    policy.logger = LoggerFormat.Log
-                } else if text == "defmt" {
-                    policy.logger = LoggerFormat.Defmt
-                } else if text == "none" {
-                    policy.logger = LoggerFormat.None
-                } else {
-                    Ledger.emit_error(
-                        el.span,
-                        ResolveErrorKind.UnknownLogger,
-                        "unknown logger format '${text}'; expected 'log', 'defmt', or 'none'",
-                    )
+            logger_count = logger_count + 1
+            if logger_count > 1u64 {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "only one <logger> element is allowed",
+                )
+            } else {
+                let format = required_attr(el, "format", subs)
+                if format is .Some(text) {
+                    if text == "log" {
+                        policy.logger = LoggerFormat.Log
+                    } else if text == "defmt" {
+                        policy.logger = LoggerFormat.Defmt
+                    } else if text == "none" {
+                        policy.logger = LoggerFormat.None
+                    } else {
+                        Ledger.emit_error(
+                            el.span,
+                            ResolveErrorKind.UnknownLogger,
+                            "unknown logger format '${text}'; expected 'log', 'defmt', or 'none'",
+                        )
+                    }
                 }
             }
         } else if el.tag == "panic" {
-            let handler = required_attr(el, "handler", subs)
-            if handler is .Some(text) {
-                if text == "backtrace" {
-                    policy.panic = PanicHandler.Backtrace
-                } else if text == "rtt" {
-                    policy.panic = PanicHandler.Rtt
-                } else if text == "halt" {
-                    policy.panic = PanicHandler.Halt
-                } else {
-                    Ledger.emit_error(
-                        el.span,
-                        ResolveErrorKind.UnknownPanic,
-                        "unknown panic handler '${text}'; expected 'backtrace', 'rtt', or 'halt'",
-                    )
+            panic_count = panic_count + 1
+            if panic_count > 1u64 {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "only one <panic> element is allowed",
+                )
+            } else {
+                let handler = required_attr(el, "handler", subs)
+                if handler is .Some(text) {
+                    if text == "backtrace" {
+                        policy.panic = PanicHandler.Backtrace
+                    } else if text == "rtt" {
+                        policy.panic = PanicHandler.Rtt
+                    } else if text == "halt" {
+                        policy.panic = PanicHandler.Halt
+                    } else {
+                        Ledger.emit_error(
+                            el.span,
+                            ResolveErrorKind.UnknownPanic,
+                            "unknown panic handler '${text}'; expected 'backtrace', 'rtt', or 'halt'",
+                        )
+                    }
                 }
             }
         } else if el.tag == "memory" {
             memory_count = memory_count + 1
+            if memory_count > 1u64 {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "only one <memory> element is allowed",
+                )
+                i = i + 1
+                continue
+            }
             memory_span = el.span
             let alloc = required_attr(el, "alloc", subs)
             if alloc is .Some(text) {
@@ -207,17 +261,26 @@ pub fn resolve_policy(project: RawESP32Project, subs: SubstitutionMap) -> System
                 }
             }
         } else if el.tag == "hal" {
-            let unstable = required_attr(el, "unstable", subs)
-            if unstable is .Some(text) {
-                let parsed = parse_bool(text)
-                if parsed is .Some(value) {
-                    policy.hal_unstable = value
-                } else {
-                    Ledger.emit_error(
-                        el.span,
-                        ResolveErrorKind.InvalidValue,
-                        "hal unstable must be 'true' or 'false', not '${text}'",
-                    )
+            hal_count = hal_count + 1
+            if hal_count > 1u64 {
+                Ledger.emit_error(
+                    el.span,
+                    ResolveErrorKind.InvalidValue,
+                    "only one <hal> element is allowed",
+                )
+            } else {
+                let unstable = required_attr(el, "unstable", subs)
+                if unstable is .Some(text) {
+                    let parsed = parse_bool(text)
+                    if parsed is .Some(value) {
+                        policy.hal_unstable = value
+                    } else {
+                        Ledger.emit_error(
+                            el.span,
+                            ResolveErrorKind.InvalidValue,
+                            "hal unstable must be 'true' or 'false', not '${text}'",
+                        )
+                    }
                 }
             }
         } else {
@@ -228,6 +291,14 @@ pub fn resolve_policy(project: RawESP32Project, subs: SubstitutionMap) -> System
             )
         }
         i = i + 1
+    }
+
+    if project_count == 0u64 {
+        Ledger.emit_error(
+            section.span,
+            ResolveErrorKind.MissingAttribute,
+            "missing required <project> element in # esp32gorge",
+        )
     }
 
     if memory_count > 0u64 {

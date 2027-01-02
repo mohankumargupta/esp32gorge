@@ -273,7 +273,7 @@ Element IDs and `$id` references:
 - `output` *(required if tag is present)* — `"uart"` or `"usb-serial-jtag"`.
 
 #### `<logger>` *(optional)*
-- `format` *(required)* — `"log"`, `"defmt"`, or `"none"` (default `"none"`).
+- `format` *(required)* — `"log"`, `"defmt"`, or `"none"` (default `"log"`).
 
 #### `<panic>` *(optional)*
 - `handler` *(required)* — `"backtrace"`, `"rtt"`, or `"halt"` (default `"backtrace"`).
@@ -289,7 +289,7 @@ slower than internal RAM; do not use it for `Atomic*` types on ESP32, ESP32-S2,
 or ESP32-S3.
 
 #### `<hal>` *(optional)*
-- `unstable` *(required)* — `"true"` or `"false"` (default `"false"`).
+- `unstable` *(required)* — `"true"` or `"false"` (default `"true"`).
 
 ### 2.3 GPIO Pin Naming Rules (Hard Rules)
 
@@ -683,6 +683,7 @@ a severity, and a `ResolveErrorKind` remediation hint:
 | `UnknownLogger` | `format` is not `"log"`, `"defmt"`, or `"none"`. |
 | `UnknownPanic` | `handler` is not `"backtrace"`, `"rtt"`, or `"halt"`. |
 | `UnknownTag` | Tag is not supported in the section where it appears. |
+| `UnknownAttribute` | Attribute is not defined for this tag. |
 | `UnknownBus` | A `$id` bus reference does not match any declared bus. |
 | `BusKindMismatch` | Driver requires a different bus kind than the referenced bus. |
 | `InvalidAddress` | I2C address is malformed or not valid for the driver. |

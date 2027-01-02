@@ -542,6 +542,53 @@ test "blocking gpio wrappers omit async waiters and raw gpio stays raw" {
     assert !generated(raw_artifacts, "src/lib.rs").contains("pub mod gpio;")
 }
 
+test "every chip capability has an esphal target" {
+    let checked: u64 = 0
+    for chip in esp32gorge.core.CHIPS {
+        if esp32gorge.core.chip_capabilities(chip) is .Some(_caps) {
+            assert esphal_target(chip).is_some()
+            checked = checked + 1
+        }
+    }
+    assert checked >= 3u64
+}
+
+test "logger none and hal unstable false change Cargo features and platform" {
+    let src = r#"# esp32gorge
+<project name="quiet" chip="esp32c3" runtime="blocking" />
+<logger format="none" />
+<hal unstable="false" />
+<panic handler="halt" />
+# peripherals
+# devices
+# services
+"#
+    let artifacts = lower(resolve_src(src)?)?
+    let cargo = generated(artifacts, "Cargo.toml")
+    assert !cargo.contains("log-04")
+    assert !cargo.contains("unstable")
+    assert !cargo.contains("esp-log")
+    assert !cargo.contains("esp-backtrace")
+    let main_rs = generated(artifacts, "src/bin/main.rs")
+    assert main_rs.contains("#[panic_handler]")
+    assert !main_rs.contains("esp_backtrace")
+    let platform = generated(artifacts, "src/platform.rs")
+    assert !platform.contains("esp_log::init")
+}
+
+test "memory alloc without wifi or psram emits heap allocator" {
+    let src = r#"# esp32gorge
+<project name="heap" chip="esp32c3" runtime="blocking" />
+<memory alloc="true" />
+# peripherals
+# devices
+# services
+"#
+    let artifacts = lower(resolve_src(src)?)?
+    assert generated(artifacts, "src/platform.rs").contains("esp_alloc::heap_allocator!(size: 64 * 1024);")
+    assert generated(artifacts, "Cargo.toml").contains("esp-alloc = { version = \"0.12.0\", features = [\"esp32c3\"] }")
+}
+
 test "Option<u8> renders as Some/None without sentinels" {
     assert rust_option_u8(Option.None) == "None"
     assert rust_option_u8(Option.Some(7u8)) == "Some(7)"

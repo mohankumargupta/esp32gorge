@@ -35,11 +35,11 @@ test "resolves conservative policy defaults" {
     assert ir.policy.name == "minimal"
     assert ir.policy.chip == "esp32c3"
     assert ir.policy.runtime == ExecutionModel.Blocking
-    assert ir.policy.console == ConsoleOutput.None
-    assert ir.policy.logger == LoggerFormat.None
+    assert ir.policy.console == ConsoleOutput.UsbSerialJtag
+    assert ir.policy.logger == LoggerFormat.Log
     assert ir.policy.panic == PanicHandler.Backtrace
     assert ir.policy.alloc == false
-    assert ir.policy.hal_unstable == false
+    assert ir.policy.hal_unstable == true
     assert ir.policy.psram == false
     assert ir.policy.psram_size_mb == 0u8
     assert ir.policy.psram_mode == ""
@@ -1168,6 +1168,101 @@ test "post_resolve links ws2812 edges and validates codec buses" {
 "#
     let outcome2 = resolve_source(codec, SubstitutionMap.new())?
     assert diag_has(outcome2.1, ResolveErrorKind.I2cBusConflict)
+}
+
+test "rejects unknown attributes, missing project, and duplicate policy tags" {
+    let no_project = r#"# esp32gorge
+<console output="uart" />
+# peripherals
+# devices
+# services
+"#
+    let outcome = resolve_source(no_project, SubstitutionMap.new())?
+    assert diag_has(outcome.1, ResolveErrorKind.MissingAttribute)
+
+    let duplicates = r#"# esp32gorge
+<project name="dup" chip="esp32c3" runtime="blocking" />
+<console output="uart" />
+<console output="uart" />
+<logger format="log" />
+<logger format="log" />
+<panic handler="halt" />
+<panic handler="halt" />
+<memory alloc="true" />
+<memory alloc="true" />
+<hal unstable="true" />
+<hal unstable="true" />
+# peripherals
+# devices
+# services
+"#
+    let outcome2 = resolve_source(duplicates, SubstitutionMap.new())?
+    let bad = outcome2.1
+    assert diag_has(bad, ResolveErrorKind.InvalidValue)
+    let invalid_count: u64 = 0
+    for d in bad {
+        if d.kind == Option.Some(ResolveErrorKind.InvalidValue) {
+            invalid_count = invalid_count + 1
+        }
+    }
+    assert invalid_count == 5
+
+    let bad_attr = r#"# esp32gorge
+<project name="attrs" chip="esp32c3" runtime="blocking" />
+# peripherals
+# devices
+<led id="x" gpio="gpio4" pin="4" />
+<led id="spawner" gpio="gpio5" />
+# services
+"#
+    let outcome3 = resolve_source(bad_attr, SubstitutionMap.new())?
+    assert diag_has(outcome3.1, ResolveErrorKind.UnknownAttribute)
+    assert diag_has(outcome3.1, ResolveErrorKind.InvalidIdentifier)
+    assert outcome3.0.components.len() == 1
+}
+
+test "rejects duplicate wifi and pwm channel reuse across timers" {
+    let wifi = r#"# esp32gorge
+<project name="wifi_dup" chip="esp32c3" runtime="async" />
+<memory alloc="true" />
+# peripherals
+<wifi id="a" net.ssid="home" net.pass="secret" />
+<wifi id="b" net.ssid="home" net.pass="secret" />
+# devices
+# services
+"#
+    let outcome = resolve_source(wifi, SubstitutionMap.new())?
+    assert diag_has(outcome.1, ResolveErrorKind.PeripheralConflict)
+    assert outcome.0.components.len() == 1
+
+    let pwm = r#"# esp32gorge
+<project name="pwm_two" chip="esp32c3" runtime="blocking" />
+# peripherals
+<ledc id="ledc0" frequency="1kHz" />
+<ledc id="ledc1" frequency="1kHz" />
+# devices
+<pwm id="a" timer="$ledc0" gpio="gpio4" channel="0" />
+<pwm id="b" timer="$ledc1" gpio="gpio5" channel="0" />
+# services
+"#
+    let outcome2 = resolve_source(pwm, SubstitutionMap.new())?
+    assert diag_has(outcome2.1, ResolveErrorKind.PeripheralConflict)
+    assert outcome2.0.components.len() == 3
+    assert outcome2.0.edges.len() == 2
+}
+
+test "rejects adc2 with wifi after all peripherals resolve" {
+    let src = r#"# esp32gorge
+<project name="adc_wifi" chip="esp32s3" runtime="async" />
+<memory alloc="true" />
+# peripherals
+<wifi id="radio" net.ssid="home" net.pass="secret" />
+# devices
+<adc id="bad" gpio="gpio11" />
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    assert diag_has(outcome.1, ResolveErrorKind.Adc2WifiConflict)
 }
 
 test "rejects invalid es8311 buses and addresses" {

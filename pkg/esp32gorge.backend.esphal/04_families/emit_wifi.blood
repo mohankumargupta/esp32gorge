@@ -174,26 +174,14 @@ pub fn emit_wifi_component(
     let field = ContextField.new(wifi.id, "crate::wifi_${wifi.id}::WifiStation")
     field.doc = "From `.espf.txt`: `<wifi id=\"${wifi.id}\" />`"
     out.context_field = Option.Some(field)
-    out.deps.push(CargoDep {
-        name: "esp-alloc",
-        version: "0.12.0",
-        features: [chip.clone()],
-    })
+    out.deps.push(crate_dep("esp-alloc", [chip.clone()]))
     out.deps.push(CargoDep {
         name: "esp-radio",
         version: "1.0.0-rc.0",
         features: [chip.clone(), "wifi", "esp-alloc", "unstable"],
     })
-    out.deps.push(CargoDep {
-        name: "esp-rtos",
-        version: "0.5.0",
-        features: [chip.clone(), "esp-radio", "esp-alloc"],
-    })
-    out.deps.push(CargoDep {
-        name: "embassy-net",
-        version: "0.9.1",
-        features: ["dhcpv4", "medium-ethernet"],
-    })
+    out.deps.push(crate_dep("esp-rtos", [chip.clone(), "esp-radio", "esp-alloc"]))
+    out.deps.push(crate_dep("embassy-net", ["dhcpv4", "medium-ethernet"]))
     out.pre_console_stmts.push("esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);")
     out.pre_console_stmts.push("esp_alloc::heap_allocator!(size: 36 * 1024);")
     let local = component_local(wifi.id)

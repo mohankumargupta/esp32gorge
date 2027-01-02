@@ -501,6 +501,24 @@ pub fn SystemIR.has_pwm_channel(ir: SystemIR, timer_id: str, channel: u8) -> boo
     false
 }
 
+// LEDC channel numbers are global to the LEDC block, not scoped per timer.
+pub fn SystemIR.has_pwm_channel_number(ir: SystemIR, channel: u8) -> bool {
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.PwmChannel(item) => {
+                if item.channel == channel {
+                    return true
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    false
+}
+
 // Rust identifier safety. User ids become Rust field names, so they must be
 // valid identifiers and must never use the reserved `__gorge_*` prefix.
 pub fn is_rust_keyword(name: str) -> bool {
@@ -543,6 +561,9 @@ pub fn identifier_error(name: str) -> Option<str> {
     }
     if name == "delay" {
         return Option.Some("identifier 'delay' is reserved for the built-in Context delay helper")
+    }
+    if name == "spawner" {
+        return Option.Some("identifier 'spawner' is reserved for the built-in Context spawner field")
     }
     let i: u64 = 0
     while i < name.len() {

@@ -6,7 +6,7 @@ namespace esp32gorge.backend.esphal
 pub fn emit_pwm_timer(timer: esp32gorge.core.PwmTimerComponent) -> ComponentEmission {
     let out = ComponentEmission.empty()
     out.imports.push("use esp_hal::ledc::timer::TimerIFace;")
-    out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
+    out.deps.push(crate_dep("static_cell", []))
     if timer.timer == 0u8 {
         out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${ledc_local()}_cell: static_cell::StaticCell<esp_hal::ledc::Ledc<'static>> = static_cell::StaticCell::new();")
     }

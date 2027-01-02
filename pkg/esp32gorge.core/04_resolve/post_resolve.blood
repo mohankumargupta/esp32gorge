@@ -5,5 +5,63 @@ namespace esp32gorge.core
 // function is called from `resolve`.
 pub fn post_resolve(mut ir: SystemIR) needs { Ledger } {
     link_ws2812_edges(mut ir)
+    link_pwm_edges(mut ir)
     validate_codec_buses(ir)
+    validate_adc_wifi(ir)
+}
+
+// Timer 0 initializes the LEDC block; later timers depend on it.
+fn link_pwm_edges(mut ir: SystemIR) {
+    let root: Option<NodeId> = Option.None
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.PwmTimer(timer) => {
+                if timer.timer == 0u8 && root.is_none() {
+                    root = Option.Some(NodeId { id: i.to_u32() })
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    if root is .Some(root_node) {
+        let j: u64 = 0
+        while j < ir.components.len() {
+            let comp = ir.components[j].clone()
+            match comp {
+                Component.PwmTimer(timer) => {
+                    if timer.timer != 0u8 {
+                        ir.add_edge(NodeId { id: j.to_u32() }, root_node)
+                    }
+                }
+                _ => {}
+            }
+            j = j + 1
+        }
+    }
+}
+
+fn validate_adc_wifi(ir: SystemIR) needs { Ledger } {
+    if !ir.has_wifi() {
+        return
+    }
+    let i: u64 = 0
+    while i < ir.components.len() {
+        let comp = ir.components[i].clone()
+        match comp {
+            Component.AdcChannel(channel) => {
+                if channel.unit == AdcUnit.Adc2 {
+                    Ledger.emit_error(
+                        channel.span,
+                        ResolveErrorKind.Adc2WifiConflict,
+                        "pin ${channel.pin} uses ADC2, which conflicts with Wi-Fi on ${ir.policy.chip}",
+                    )
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
 }

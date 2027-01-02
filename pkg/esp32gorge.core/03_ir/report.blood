@@ -44,6 +44,7 @@ pub fn remediation(kind: ResolveErrorKind) -> str {
         ResolveErrorKind.InvalidIdentifier => "use an ASCII identifier that is not a Rust keyword and does not start with __gorge",
         ResolveErrorKind.DuplicateId => "give each element a unique id",
         ResolveErrorKind.AttributeShape => "use '=' for a scalar attribute or '+=' for a list attribute",
+        ResolveErrorKind.UnknownAttribute => "remove the attribute or check the spelling in the ESPF format docs",
         ResolveErrorKind.MissingEnvVar => "set the environment variable or add it to substitutions.env",
         ResolveErrorKind.UnknownRuntime => "use runtime=\"blocking\" or runtime=\"async\"",
         ResolveErrorKind.UnknownConsole => "use output=\"uart\" or output=\"usb-serial-jtag\"",

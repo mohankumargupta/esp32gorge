@@ -171,7 +171,7 @@ pub fn resolve_i2c(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, 
 pub fn resolve_spi(el: RawElement, subs: SubstitutionMap, mut board: ChipBoard, mut ir: SystemIR) needs { Ledger } {
     let sck = claim_pin_attr(mut board, el, "sclk", PinCap.InputOutput, subs)
     let mosi = claim_pin_attr(mut board, el, "mosi", PinCap.InputOutput, subs)
-    let miso = claim_optional_pin_attr(mut board, el, "miso", PinCap.InputOutput, subs)
+    let miso = claim_optional_pin_attr(mut board, el, "miso", PinCap.Input, subs)
     let mode = resolve_spi_mode(el, subs)
     let frequency = resolve_frequency(el, "frequency", subs)
     let ident = claim_bus_identity(el, subs, ir, "spi", "spi")

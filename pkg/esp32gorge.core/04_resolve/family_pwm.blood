@@ -196,11 +196,11 @@ pub fn resolve_pwm_element(
     if !timer_ok || !channel_ok {
         return
     }
-    if ir.has_pwm_channel(timer_id, channel_value) {
+    if ir.has_pwm_channel_number(channel_value) {
         Ledger.emit_error(
             el.span,
             ResolveErrorKind.PeripheralConflict,
-            "channel ${channel_value} on timer '${timer_id}' is already claimed",
+            "channel ${channel_value} is already claimed on ${ir.policy.chip}",
         )
         return
     }

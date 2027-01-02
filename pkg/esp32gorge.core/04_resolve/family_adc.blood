@@ -34,14 +34,6 @@ pub fn resolve_adc_element(
     }
     let unit = info.0
     let channel = info.1
-    if unit == AdcUnit.Adc2 && ir.has_wifi() {
-        Ledger.emit_error(
-            el.span,
-            ResolveErrorKind.Adc2WifiConflict,
-            "pin ${pin_number} uses ADC2, which conflicts with Wi-Fi on ${ir.policy.chip}",
-        )
-        return
-    }
     if ir.has_adc_unit(unit) {
         Ledger.emit_error(
             el.span,

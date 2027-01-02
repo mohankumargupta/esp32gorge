@@ -6,23 +6,32 @@ namespace esp32gorge.backend.esphal
 
 pub fn default_cargo_deps(policy: esp32gorge.core.SystemPolicy) -> Vec<CargoDep> {
     let deps: Vec<CargoDep> = []
+    let log_active = policy.logger != esp32gorge.core.LoggerFormat.None
     let hal_features: Vec<str> = []
     hal_features.push(policy.chip.clone())
-    hal_features.push("log-04")
-    hal_features.push("unstable")
+    if log_active {
+        hal_features.push("log-04")
+    }
+    if policy.hal_unstable {
+        hal_features.push("unstable")
+    }
     deps.push(CargoDep { name: "esp-hal", version: "~1.3.0", features: hal_features })
 
     if policy.runtime == esp32gorge.core.ExecutionModel.Async {
         let rtos_features: Vec<str> = []
         rtos_features.push("embassy")
         rtos_features.push(policy.chip.clone())
-        rtos_features.push("log-04")
-        deps.push(CargoDep { name: "esp-rtos", version: "0.5.0", features: rtos_features })
+        if log_active {
+            rtos_features.push("log-04")
+        }
+        deps.push(crate_dep("esp-rtos", rtos_features))
     }
 
     let boot_features: Vec<str> = []
     boot_features.push(policy.chip.clone())
-    boot_features.push("log-04")
+    if log_active {
+        boot_features.push("log-04")
+    }
     deps.push(CargoDep { name: "esp-bootloader-esp-idf", version: "0.7.0", features: boot_features })
     deps.push(CargoDep { name: "log", version: "0.4.27", features: [] })
 
@@ -33,28 +42,34 @@ pub fn default_cargo_deps(policy: esp32gorge.core.SystemPolicy) -> Vec<CargoDep>
         let time_features: Vec<str> = []
         time_features.push("log")
         deps.push(CargoDep { name: "embassy-time", version: "0.5.0", features: time_features })
-        deps.push(CargoDep { name: "embassy-sync", version: "0.8.0", features: [] })
+        deps.push(crate_dep("embassy-sync", []))
     }
 
-    let bt_features: Vec<str> = []
-    bt_features.push(policy.chip.clone())
-    bt_features.push("log-04")
-    bt_features.push("panic-handler")
-    deps.push(CargoDep { name: "esp-backtrace", version: "0.21.0", features: bt_features })
+    if policy.panic != esp32gorge.core.PanicHandler.Halt {
+        let bt_features: Vec<str> = []
+        bt_features.push(policy.chip.clone())
+        if log_active {
+            bt_features.push("log-04")
+        }
+        bt_features.push("panic-handler")
+        deps.push(CargoDep { name: "esp-backtrace", version: "0.21.0", features: bt_features })
+    }
 
-    let log_features: Vec<str> = []
-    log_features.push(policy.chip.clone())
-    log_features.push("log-04")
-    deps.push(CargoDep { name: "esp-log", version: "0.1.0", features: log_features })
+    if log_active {
+        let log_features: Vec<str> = []
+        log_features.push(policy.chip.clone())
+        log_features.push("log-04")
+        deps.push(CargoDep { name: "esp-log", version: "0.1.0", features: log_features })
+    }
 
-    deps.push(CargoDep { name: "critical-section", version: "1.2.0", features: [] })
+    deps.push(crate_dep("critical-section", []))
     if policy.runtime == esp32gorge.core.ExecutionModel.Async {
-        deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
+        deps.push(crate_dep("static_cell", []))
     }
-    if policy.psram {
+    if policy.alloc || policy.psram {
         let alloc_features: Vec<str> = []
         alloc_features.push(policy.chip.clone())
-        deps.push(CargoDep { name: "esp-alloc", version: "0.12.0", features: alloc_features })
+        deps.push(crate_dep("esp-alloc", alloc_features))
     }
     deps
 }
@@ -235,7 +250,11 @@ pub fn emit_main_rs(policy: esp32gorge.core.SystemPolicy) -> str {
     if policy.runtime == esp32gorge.core.ExecutionModel.Async {
         out.push("use embassy_executor::Spawner;\n")
     }
-    out.push("use esp_backtrace as _;\n")
+    if policy.panic == esp32gorge.core.PanicHandler.Halt {
+        out.push("#[panic_handler]\nfn panic(_info: &core::panic::PanicInfo) -> ! {\n    loop {}\n}\n\n")
+    } else {
+        out.push("use esp_backtrace as _;\n")
+    }
     if policy.runtime == esp32gorge.core.ExecutionModel.Blocking {
         out.push("use esp_hal::main;\n")
     }

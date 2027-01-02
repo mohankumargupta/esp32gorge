@@ -56,12 +56,12 @@ pub fn uart_bus_type(runtime: esp32gorge.core.ExecutionModel) -> str {
 }
 
 fn add_shared_bus_deps(mut out: ComponentEmission, runtime: esp32gorge.core.ExecutionModel) {
-    out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
+    out.deps.push(crate_dep("static_cell", []))
     if is_async(runtime) {
-        out.deps.push(CargoDep { name: "embassy-sync", version: "0.8.0", features: [] })
-        out.deps.push(CargoDep { name: "embassy-embedded-hal", version: "0.6.0", features: [] })
+        out.deps.push(crate_dep("embassy-sync", []))
+        out.deps.push(crate_dep("embassy-embedded-hal", []))
     } else {
-        out.deps.push(CargoDep { name: "embedded-hal-bus", version: "0.3.0", features: [] })
+        out.deps.push(crate_dep("embedded-hal-bus", []))
     }
 }
 

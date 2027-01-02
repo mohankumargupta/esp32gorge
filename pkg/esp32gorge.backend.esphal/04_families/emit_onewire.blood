@@ -19,7 +19,7 @@ pub fn emit_onewire_bus(
     bus: esp32gorge.core.OneWireBusComponent,
 ) -> ComponentEmission {
     let out = ComponentEmission.empty()
-    out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
+    out.deps.push(crate_dep("static_cell", []))
     out.deps.push(CargoDep { name: "one-wire-bus", version: "1.0", features: [] })
     out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${onewire_local(bus.id)}_cell: static_cell::StaticCell<critical_section::Mutex<core::cell::RefCell<one_wire_bus::OneWire<esp_hal::gpio::Flex<'static>>>>> = static_cell::StaticCell::new();")
     out.init_stmts.push("let mut ${onewire_local(bus.id)}_pin = esp_hal::gpio::Output::new(peripherals.GPIO${bus.pin}, esp_hal::gpio::Level::High, esp_hal::gpio::OutputConfig::default().with_drive_mode(esp_hal::gpio::DriveMode::OpenDrain).with_pull(esp_hal::gpio::Pull::Up)).into_flex();")

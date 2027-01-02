@@ -27,6 +27,7 @@ pub enum ResolveErrorKind {
     InvalidIdentifier,
     DuplicateId,
     AttributeShape,
+    UnknownAttribute,
     MissingEnvVar,
     UnknownRuntime,
     UnknownConsole,

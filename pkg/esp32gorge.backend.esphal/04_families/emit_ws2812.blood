@@ -26,7 +26,7 @@ pub fn emit_ws2812_channel(
     let field = ContextField.new(strip.id, rust_type.clone())
     field.doc = "From `.espf.txt`: `<ws2812 id=\"${strip.id}\" gpio=\"gpio${strip.pin}\" length=\"${strip.length}\" />`"
     out.context_field = Option.Some(field)
-    out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
+    out.deps.push(crate_dep("static_cell", []))
     if strip.channel == 0u8 {
         if is_async(runtime) {
             out.static_decls.push("#[allow(non_upper_case_globals)]\nstatic ${rmt_local()}_cell: static_cell::StaticCell<esp_hal::rmt::Rmt<'static, esp_hal::Async>> = static_cell::StaticCell::new();")

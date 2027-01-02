@@ -43,7 +43,7 @@ fn es8311_doc(codec: esp32gorge.core.Es8311Component) -> str {
     } else {
         ""
     }
-    "From `.espf.txt`: `<es8311 id=\"${codec.id}\" bus=\"$$${codec.bus_id}\" i2c=\"$$${codec.i2c_id}\" address=\"${codec.address}\"${pa} />`"
+    "From `.espf.txt`: `<es8311 id=\"${codec.id}\" bus=\"${espf_ref_text(codec.bus_id)}\" i2c=\"${espf_ref_text(codec.i2c_id)}\" address=\"${codec.address}\"${pa} />`"
 }
 
 pub fn emit_es8311_device(
@@ -97,7 +97,7 @@ fn emit_es8311_module_chunk(
     runtime: esp32gorge.core.ExecutionModel,
 ) -> str {
     let template = r##"// Generated ES8311 audio codec driver for '@ID@'.
-#![allow(non_camel_case_types)]
+#[allow(non_camel_case_types)]
 #[derive(Debug)]
 pub enum Es8311_@ID@Error {
     I2c,
@@ -106,6 +106,7 @@ pub enum Es8311_@ID@Error {
     NoRecord,
 }
 
+#[allow(non_camel_case_types)]
 pub struct Es8311_@ID@ {
     i2c: @I2C_TYPE@,
     tx: Option<esp_hal::i2s::master::I2sTx<'static, @MODE@>>,

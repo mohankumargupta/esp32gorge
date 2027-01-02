@@ -13,13 +13,13 @@ pub fn Artifact.new(path: str, content: str) -> Artifact {
     Artifact { path: path.clone(), content: content.clone() }
 }
 
-@derive(Copy, std.Eq, std.Show)
+@derive(std.Eq, std.Show)
 pub enum LowerError {
     UnknownTarget,
     UnsupportedComponent,
     EdgeTargetMissing,
     InitCycle,
-    CargoConflict,
+    CargoConflict { crate_name: str },
 }
 
 pub service Backend {

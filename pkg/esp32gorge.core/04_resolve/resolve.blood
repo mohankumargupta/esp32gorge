@@ -4,6 +4,96 @@ namespace esp32gorge.core
 // Each domain lives in its own resolver file; all share one ChipBoard and
 // report every problem through `Ledger`.
 
+fn is_bus_device_tag(tag: str) -> bool {
+    tag == "tmp102" || tag == "sht31" || tag == "ads1115" || tag == "bq27220"
+        || tag == "tmp123" || tag == "mhz19b" || tag == "ili9341" || tag == "ssd1306"
+}
+
+fn attr_tag_known(tag: str) -> bool {
+    if tag == "project" || tag == "console" || tag == "logger" || tag == "panic"
+        || tag == "memory" || tag == "hal" || tag == "i2c" || tag == "spi"
+        || tag == "uart" || tag == "i2s" || tag == "onewire" || tag == "ledc"
+        || tag == "wifi" || tag == "led" || tag == "button" || tag == "gpio"
+        || tag == "pwm" || tag == "adc" || tag == "ws2812" || tag == "ds18b20"
+        || tag == "es8311" || tag == "ntp" {
+        return true
+    }
+    is_bus_device_tag(tag)
+}
+
+fn attr_allowed(tag: str, name: str) -> bool {
+    if tag == "project" {
+        return name == "name" || name == "chip" || name == "runtime"
+    }
+    if tag == "console" {
+        return name == "output"
+    }
+    if tag == "logger" {
+        return name == "format"
+    }
+    if tag == "panic" {
+        return name == "handler"
+    }
+    if tag == "memory" {
+        return name == "alloc" || name == "psram" || name == "psram_size" || name == "psram_mode"
+    }
+    if tag == "hal" {
+        return name == "unstable"
+    }
+    if tag == "i2c" {
+        return name == "id" || name == "sda" || name == "scl" || name == "frequency"
+    }
+    if tag == "spi" {
+        return name == "id" || name == "sclk" || name == "mosi" || name == "miso"
+            || name == "mode" || name == "frequency"
+    }
+    if tag == "uart" {
+        return name == "id" || name == "tx" || name == "rx" || name == "baud_rate"
+    }
+    if tag == "i2s" {
+        return name == "id" || name == "bclk" || name == "ws" || name == "dout"
+            || name == "din" || name == "mclk" || name == "sample_rate"
+    }
+    if tag == "onewire" {
+        return name == "id" || name == "gpio"
+    }
+    if tag == "ledc" {
+        return name == "id" || name == "frequency" || name == "duty_bits"
+    }
+    if tag == "wifi" {
+        return name == "id" || name == "net.ssid" || name == "net.pass"
+    }
+    if tag == "led" || tag == "button" {
+        return name == "id" || name == "gpio"
+    }
+    if tag == "gpio" {
+        return name == "id" || name == "gpio" || name == "direction"
+    }
+    if tag == "pwm" {
+        return name == "id" || name == "timer" || name == "gpio" || name == "channel" || name == "duty"
+    }
+    if tag == "adc" || tag == "ws2812" {
+        if tag == "ws2812" {
+            return name == "id" || name == "gpio" || name == "length"
+        }
+        return name == "id" || name == "gpio"
+    }
+    if tag == "ds18b20" {
+        return name == "id" || name == "bus"
+    }
+    if tag == "es8311" {
+        return name == "id" || name == "bus" || name == "i2c" || name == "address" || name == "pa"
+    }
+    if tag == "ntp" {
+        return name == "id" || name == "server" || name == "port" || name == "timeout_ms"
+    }
+    if is_bus_device_tag(tag) {
+        return name == "id" || name == "bus" || name == "address" || name == "cs"
+            || name == "dc" || name == "rst" || name == "width" || name == "height"
+    }
+    false
+}
+
 fn validate_attributes(project: RawESP32Project) needs { Ledger } {
     let s: u64 = 0
     while s < project.sections.len() {
@@ -17,6 +107,20 @@ fn validate_attributes(project: RawESP32Project) needs { Ledger } {
                     ResolveErrorKind.AttributeShape,
                     "attribute '${err.name}' has an invalid shape on <${el.tag}>",
                 )
+            }
+            if attr_tag_known(el.tag) {
+                let a: u64 = 0
+                while a < el.attributes.len() {
+                    let attr = el.attributes[a]
+                    if !attr_allowed(el.tag, attr.name) {
+                        Ledger.emit_error(
+                            attr.span,
+                            ResolveErrorKind.UnknownAttribute,
+                            "unknown attribute '${attr.name}' on <${el.tag}>",
+                        )
+                    }
+                    a = a + 1
+                }
             }
             i = i + 1
         }
@@ -118,7 +222,7 @@ pub fn resolve(project: RawESP32Project, subs: SubstitutionMap) -> SystemIR need
     let maybe_board = ChipBoard.new(chip)
     let .Some(board) = maybe_board else {
         Ledger.emit_error(
-            SpanId { id: 0u32 },
+            project_span(project),
             ResolveErrorKind.UnknownChip,
             "chip '${chip}' is not in the chip catalog",
         )

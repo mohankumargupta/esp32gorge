@@ -60,6 +60,14 @@ pub fn resolve_wifi_element(
     if !prerequisites_ok || !credentials_ok {
         return
     }
+    if ir.has_wifi() {
+        Ledger.emit_error(
+            el.span,
+            ResolveErrorKind.PeripheralConflict,
+            "only one <wifi> radio is supported on ${ir.policy.chip}",
+        )
+        return
+    }
     if ssid is .Some(_text) && password is .Some(_text) {
         let component = WifiComponent {
             id: name.clone(),

@@ -202,8 +202,8 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
             } catch {
                 err => Option.Some(err)
             }
-            if outcome is .Some(_conflict) {
-                fail esp32gorge.core.LowerError.CargoConflict
+            if outcome is .Some(conflict) {
+                fail esp32gorge.core.LowerError.CargoConflict { crate_name: conflict.crate_name.clone() }
             }
         }
         e = e + 1
@@ -233,11 +233,13 @@ pub fn lower(ir: view esp32gorge.core.SystemIR) -> Vec<esp32gorge.core.Artifact>
                 }
             } else {
                 if path.starts_with("src/drivers/") && path.ends_with(".rs") {
-                    let name = path[12..path.len() - 3].clone()
+                    let prefix_len = "src/drivers/".len()
+                    let name = path[prefix_len..path.len() - 3].clone()
                     push_unique(mut driver_modules, name)
                     push_unique(mut lib_modules, "drivers")
                 } else if path.starts_with("src/") && path.ends_with(".rs") && !path.starts_with("src/bin/") {
-                    let name = path[4..path.len() - 3].clone()
+                    let prefix_len = "src/".len()
+                    let name = path[prefix_len..path.len() - 3].clone()
                     push_unique(mut lib_modules, name)
                 }
                 extra_files.push(extra.clone())

@@ -32,19 +32,6 @@ fn tmp123_cs_arg(cs_pin: str, shared: bool) -> str {
     "Some(Output::new(peripherals.GPIO${cs_pin}, Level::High, OutputConfig::default()))"
 }
 
-fn device_bus_expr(kind: esp32gorge.core.DriverKind, bus_id: str, shared: bool, runtime: esp32gorge.core.ExecutionModel) -> str {
-    match kind {
-        esp32gorge.core.DriverKind.Tmp102 => i2c_device_bus_expr(bus_id, shared, runtime),
-        esp32gorge.core.DriverKind.Sht31 => i2c_device_bus_expr(bus_id, shared, runtime),
-        esp32gorge.core.DriverKind.Ads1115 => i2c_device_bus_expr(bus_id, shared, runtime),
-        esp32gorge.core.DriverKind.Bq27220 => i2c_device_bus_expr(bus_id, shared, runtime),
-        esp32gorge.core.DriverKind.Tmp123 => "${component_local(bus_id)}",
-        esp32gorge.core.DriverKind.Mhz19b => "${component_local(bus_id)}",
-        esp32gorge.core.DriverKind.Ili9341 => "${component_local(bus_id)}",
-        esp32gorge.core.DriverKind.Ssd1306 => i2c_device_bus_expr(bus_id, shared, runtime),
-    }
-}
-
 fn tmp102_address(address: Option<u8>) -> str {
     if address is .Some(value) {
         if value == 72u8 {
@@ -294,16 +281,18 @@ pub fn emit_bus_device(
     field.doc = device_doc(device, bus_id)
     out.context_field = Option.Some(field)
     push_driver_crate_deps(mut out, kind, runtime)
-    let bus_expr = device_bus_expr(kind, bus_id, shared, runtime)
 
     match kind {
         esp32gorge.core.DriverKind.Tmp102 => {
+            let bus_expr = i2c_device_bus_expr(bus_id, shared, runtime)
             out.init_stmts.push("let ${local} = tmp1x2::Tmp1x2::new(${bus_expr}, ${tmp102_address(device.address)});")
         }
         esp32gorge.core.DriverKind.Sht31 => {
+            let bus_expr = i2c_device_bus_expr(bus_id, shared, runtime)
             out.init_stmts.push("let ${local} = sht31::prelude::SHT31::new(${bus_expr}, esp_hal::delay::Delay::new()).with_address(${sht31_address(device.address)}).with_unit(sht31::prelude::TemperatureUnit::Celsius);")
         }
         esp32gorge.core.DriverKind.Ads1115 => {
+            let bus_expr = i2c_device_bus_expr(bus_id, shared, runtime)
             out.init_stmts.push("let mut ${local} = embedded_ads111x::ADS111x::new(${bus_expr}, ${addr_text(device.address)}, embedded_ads111x::ADS111xConfig::default()).unwrap();")
             if is_async(runtime) {
                 out.init_stmts.push("let _ = ${local}.write_config(None).await;")
@@ -312,6 +301,7 @@ pub fn emit_bus_device(
             }
         }
         esp32gorge.core.DriverKind.Bq27220 => {
+            let bus_expr = i2c_device_bus_expr(bus_id, shared, runtime)
             out.init_stmts.push("let ${local} = bq27220_async::Bq27220::new(${bus_expr}, ${addr_text(device.address)});")
         }
         esp32gorge.core.DriverKind.Tmp123 => {
@@ -322,16 +312,17 @@ pub fn emit_bus_device(
             out.init_stmts.push("let ${local} = Tmp123::new(${bus_arg}, ${cs_arg});")
             out.extra_files.push(esp32gorge.core.Artifact.new("src/drivers/tmp123.rs", emit_raw_tmp123(runtime)))
             if is_async(runtime) {
-                out.deps.push(CargoDep { name: "embassy-embedded-hal", version: "0.6.0", features: [] })
-                out.deps.push(CargoDep { name: "embassy-sync", version: "0.8.0", features: [] })
-                out.deps.push(CargoDep { name: "embedded-hal-async", version: "1.0.0", features: [] })
+                out.deps.push(crate_dep("embassy-embedded-hal", []))
+                out.deps.push(crate_dep("embassy-sync", []))
+                out.deps.push(crate_dep("embedded-hal-async", []))
             } else {
-                out.deps.push(CargoDep { name: "embedded-hal-bus", version: "0.3.0", features: [] })
-                out.deps.push(CargoDep { name: "embedded-hal", version: "1.0.0", features: [] })
+                out.deps.push(crate_dep("embedded-hal-bus", []))
+                out.deps.push(crate_dep("embedded-hal", []))
             }
         }
         esp32gorge.core.DriverKind.Mhz19b => {
             out.imports.push("use crate::drivers::mhz19b::Mhz19b;")
+            let bus_expr = component_local(bus_id)
             out.init_stmts.push("let ${local} = Mhz19b::new(${bus_expr});")
             out.extra_files.push(esp32gorge.core.Artifact.new("src/drivers/mhz19b.rs", emit_raw_mhz19b(runtime)))
         }
@@ -358,9 +349,9 @@ pub fn emit_bus_device(
             } else {
                 out.init_stmts.push("let ${local} = ${builder}.init(&mut ${local}_delay).unwrap();")
             }
-            out.deps.push(CargoDep { name: "embedded-hal-bus", version: "0.3.0", features: [] })
-            out.deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
-            out.deps.push(CargoDep { name: "embedded-graphics", version: "0.8.2", features: [] })
+            out.deps.push(crate_dep("embedded-hal-bus", []))
+            out.deps.push(crate_dep("static_cell", []))
+            out.deps.push(crate_dep("embedded-graphics", []))
         }
         esp32gorge.core.DriverKind.Ssd1306 => {
             let bus_expr = i2c_device_bus_expr(bus_id, shared, runtime)
@@ -374,7 +365,7 @@ pub fn emit_bus_device(
                 out.init_stmts.push("let mut ${local} = ssd1306::Ssd1306::new(${iface}, ${size}, ssd1306::prelude::DisplayRotation::Rotate0).into_buffered_graphics_mode();")
                 out.init_stmts.push("ssd1306::prelude::DisplayConfig::init(&mut ${local}).unwrap();")
             }
-            out.deps.push(CargoDep { name: "embedded-graphics", version: "0.8.2", features: [] })
+            out.deps.push(crate_dep("embedded-graphics", []))
         }
     }
     out

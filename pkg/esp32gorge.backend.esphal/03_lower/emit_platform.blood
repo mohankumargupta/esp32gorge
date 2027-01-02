@@ -87,10 +87,15 @@ pub fn emit_platform(
         out.push(stmt)
         out.push("\n")
     }
-    if ir.policy.console == esp32gorge.core.ConsoleOutput.Uart {
-        out.push("    esp_log::init_uart!(peripherals);\n")
-    } else {
-        out.push("    esp_log::init_usb!(peripherals);\n")
+    if ir.policy.alloc && !ir.policy.psram && !ir.has_wifi() {
+        out.push("    esp_alloc::heap_allocator!(size: 64 * 1024);\n")
+    }
+    if ir.policy.logger != esp32gorge.core.LoggerFormat.None {
+        if ir.policy.console == esp32gorge.core.ConsoleOutput.Uart {
+            out.push("    esp_log::init_uart!(peripherals);\n")
+        } else if ir.policy.console == esp32gorge.core.ConsoleOutput.UsbSerialJtag {
+            out.push("    esp_log::init_usb!(peripherals);\n")
+        }
     }
 
     let n: u64 = 0
