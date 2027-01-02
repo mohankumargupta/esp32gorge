@@ -280,6 +280,13 @@ Element IDs and `$id` references:
 
 #### `<memory>` *(optional)*
 - `alloc` *(required)* — `"true"` or `"false"` (default `"false"`).
+- `psram` *(optional)* — `"true"` or `"false"` (default `"false"`). Adds external PSRAM to the heap at startup. Requires `alloc="true"` and a PSRAM-capable chip such as `esp32s3`.
+- `psram_size` *(optional)* — `"2MB"`, `"4MB"`, `"8MB"`, or `"16MB"`. Default is auto-detect. Requires `psram="true"`.
+- `psram_mode` *(optional)* — `"auto"`, `"quad"`, or `"octal"`. Default is `"auto"`. Requires `psram="true"`.
+
+PSRAM projects must be built in release mode, as required by `esp-hal`. PSRAM is
+slower than internal RAM; do not use it for `Atomic*` types on ESP32, ESP32-S2,
+or ESP32-S3.
 
 #### `<hal>` *(optional)*
 - `unstable` *(required)* — `"true"` or `"false"` (default `"false"`).
@@ -297,7 +304,7 @@ These rules are enforced in Stage 2 for every section, and each has a test in
 - **There is no `pin` attribute.** `pin` is a property of the board, not of the
   chip. `pin="N"` is rejected as an unknown attribute.
 - **GPIO names are checked against the chip catalog.** `gpioN` must exist on
-  the target chip (see `data/chips.toml`, `esp32c3` and `esp32c6` today), or
+  the target chip (see `data/chips.toml`, `esp32c3`, `esp32c6`, and `esp32s3` today), or
   Stage 2 fails with the pin number and chip name. Pins reserved for integrated
   SPI flash or PSRAM are rejected too.
 - Pins are linear singletons: claiming the same `gpioN` twice fails Stage 2
@@ -657,3 +664,5 @@ a severity, and a `ResolveErrorKind` remediation hint:
 | `WifiRequiresAlloc` | `<wifi>` was declared without `<memory alloc="true" />`. |
 | `Adc2WifiConflict` | An ADC2 channel was declared together with `<wifi>`. |
 | `NtpRequiresWifi` | `<ntp>` was declared without a valid `<wifi>` in `# peripherals`. |
+| `PsramRequiresAlloc` | `<memory psram="true" />` was declared without `alloc="true"`. |
+| `PsramUnsupported` | `psram="true"` was declared on a chip without PSRAM support. |

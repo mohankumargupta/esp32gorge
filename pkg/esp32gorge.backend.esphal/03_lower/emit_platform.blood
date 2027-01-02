@@ -4,6 +4,25 @@ namespace esp32gorge.backend.esphal
 // emits blocking and async entrypoints; only the header, RTOS start, spawner
 // bind, and `.await` differ.
 
+fn psram_init_stmt(size_mb: u8, mode: str) -> str {
+    if size_mb == 0u8 && mode.len() == 0 {
+        return "esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);"
+    }
+    let psram_mode = if mode == "quad" {
+        "esp_hal::psram::PsramMode::QuadSpi"
+    } else if mode == "octal" {
+        "esp_hal::psram::PsramMode::OctalSpi"
+    } else {
+        "esp_hal::psram::PsramMode::Auto"
+    }
+    let psram_size = if size_mb > 0u8 {
+        "esp_hal::psram::PsramSize::Size(${size_mb} * 1024 * 1024)"
+    } else {
+        "esp_hal::psram::PsramSize::AutoDetect"
+    }
+    "esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram, esp_hal::psram::PsramConfig { mode: ${psram_mode}, size: ${psram_size}, ..Default::default() });"
+}
+
 pub fn emit_platform(
     ir: esp32gorge.core.SystemIR,
     emissions: Vec<ComponentEmission>,
@@ -50,6 +69,13 @@ pub fn emit_platform(
     }
     out.push("    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());\n")
     out.push("    let peripherals = esp_hal::init(config);\n\n")
+    if ir.policy.psram {
+        let psram_size_mb = ir.policy.psram_size_mb
+        let psram_mode = ir.policy.psram_mode.clone()
+        out.push("    ")
+        out.push(psram_init_stmt(psram_size_mb, psram_mode))
+        out.push("\n")
+    }
     let pre_console: Vec<str> = []
     for em in emissions {
         for stmt in em.pre_console_stmts {

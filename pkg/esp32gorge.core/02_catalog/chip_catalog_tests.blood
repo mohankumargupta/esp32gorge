@@ -4,7 +4,7 @@ test "loads generated pin capability masks for esp32c3" {
     assert chip_has_gpio("esp32c3", 0u8)
     assert chip_has_gpio("esp32c3", 21u8)
     assert !chip_has_gpio("esp32c3", 22u8)
-    assert !chip_has_gpio("esp32s3", 0u8)
+    assert !chip_has_gpio("esp32s3", 25u8)
 
     let pin8 = chip_pin_caps("esp32c3", 8u8).get()?
     assert pin8.strapping
@@ -47,4 +47,21 @@ test "generates concrete peripheral blocks and LEDC counts" {
 
     let ids = chip_peripheral_ids("esp32c3")
     assert ids.len() == 8
+}
+
+test "loads esp32s3 capabilities and psram support" {
+    assert chip_has_gpio("esp32s3", 0u8)
+    assert chip_has_gpio("esp32s3", 48u8)
+    assert !chip_has_gpio("esp32s3", 25u8)
+
+    let flash = chip_pin_caps("esp32s3", 26u8).get()?
+    assert flash.flash_reserved
+    let ram = chip_pin_caps("esp32s3", 33u8).get()?
+    assert ram.psram_reserved
+
+    let caps = chip_capabilities("esp32s3").get()?
+    assert caps.supports_psram == true
+    assert chip_capabilities("esp32c3").get()?.supports_psram == false
+    assert chip_peripheral_count("esp32s3", BlockKind.I2c) == 2u8
+    assert chip_peripheral_count("esp32s3", BlockKind.Spi) == 2u8
 }

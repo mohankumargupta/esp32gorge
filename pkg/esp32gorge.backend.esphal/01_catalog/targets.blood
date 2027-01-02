@@ -22,4 +22,9 @@ pub const ESP_HAL_TARGETS: Vec<EspHalTarget> = [
         triple: "riscv32imac-unknown-none-elf",
         runner: "espflash flash --monitor --chip esp32c6",
     },
+    EspHalTarget {
+        chip: "esp32s3",
+        triple: "xtensa-esp32s3-none-elf",
+        runner: "espflash flash --monitor --chip esp32s3",
+    },
 ]

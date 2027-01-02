@@ -13,7 +13,26 @@ pub fn default_policy() -> SystemPolicy {
         panic: PanicHandler.Backtrace,
         alloc: false,
         hal_unstable: false,
+        psram: false,
+        psram_size_mb: 0u8,
+        psram_mode: "",
     }
+}
+
+fn parse_psram_size_mb(text: str) -> Option<u8> {
+    if text == "2MB" {
+        return Option.Some(2u8)
+    }
+    if text == "4MB" {
+        return Option.Some(4u8)
+    }
+    if text == "8MB" {
+        return Option.Some(8u8)
+    }
+    if text == "16MB" {
+        return Option.Some(16u8)
+    }
+    Option.None
 }
 
 fn parse_bool(text: str) -> Option<bool> {
@@ -67,6 +86,8 @@ pub fn resolve_policy(project: RawESP32Project, subs: SubstitutionMap) -> System
     let .Some(si) = idx else { return policy }
     let section = project.sections[si]
     let project_count: u64 = 0
+    let memory_count: u64 = 0
+    let memory_span = SpanId { id: 0u32 }
 
     let i: u64 = 0
     while i < section.elements.len() {
@@ -132,6 +153,8 @@ pub fn resolve_policy(project: RawESP32Project, subs: SubstitutionMap) -> System
                 }
             }
         } else if el.tag == "memory" {
+            memory_count = memory_count + 1
+            memory_span = el.span
             let alloc = required_attr(el, "alloc", subs)
             if alloc is .Some(text) {
                 let parsed = parse_bool(text)
@@ -142,6 +165,44 @@ pub fn resolve_policy(project: RawESP32Project, subs: SubstitutionMap) -> System
                         el.span,
                         ResolveErrorKind.InvalidValue,
                         "memory alloc must be 'true' or 'false', not '${text}'",
+                    )
+                }
+            }
+            let psram = optional_attr(el, "psram", subs)
+            if psram is .Some(text) {
+                let parsed = parse_bool(text)
+                if parsed is .Some(value) {
+                    policy.psram = value
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "memory psram must be 'true' or 'false', not '${text}'",
+                    )
+                }
+            }
+            let psram_size = optional_attr(el, "psram_size", subs)
+            if psram_size is .Some(text) {
+                let parsed = parse_psram_size_mb(text)
+                if parsed is .Some(value) {
+                    policy.psram_size_mb = value
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "memory psram_size must be '2MB', '4MB', '8MB', or '16MB', not '${text}'",
+                    )
+                }
+            }
+            let psram_mode = optional_attr(el, "psram_mode", subs)
+            if psram_mode is .Some(text) {
+                if text == "auto" || text == "quad" || text == "octal" {
+                    policy.psram_mode = text.clone()
+                } else {
+                    Ledger.emit_error(
+                        el.span,
+                        ResolveErrorKind.InvalidValue,
+                        "memory psram_mode must be 'auto', 'quad', or 'octal', not '${text}'",
                     )
                 }
             }
@@ -167,6 +228,33 @@ pub fn resolve_policy(project: RawESP32Project, subs: SubstitutionMap) -> System
             )
         }
         i = i + 1
+    }
+
+    if memory_count > 0u64 {
+        if policy.psram {
+            if !policy.alloc {
+                Ledger.emit_error(
+                    memory_span,
+                    ResolveErrorKind.PsramRequiresAlloc,
+                    "PSRAM requires <memory alloc=\"true\" />",
+                )
+            }
+            if chip_capabilities(policy.chip) is .Some(caps) {
+                if !caps.supports_psram {
+                    Ledger.emit_error(
+                        memory_span,
+                        ResolveErrorKind.PsramUnsupported,
+                        "chip '${policy.chip}' has no PSRAM support",
+                    )
+                }
+            }
+        } else if policy.psram_size_mb > 0u8 || policy.psram_mode.len() > 0 {
+            Ledger.emit_error(
+                memory_span,
+                ResolveErrorKind.InvalidValue,
+                "memory psram_size and psram_mode require psram=\"true\"",
+            )
+        }
     }
 
     policy

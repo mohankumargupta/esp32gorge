@@ -2,7 +2,7 @@ namespace esp32gorge.core
 
 test "formats diagnostics with line, column, excerpt, and remediation" {
     let src = r#"# esp32gorge
-<project name="bad" chip="esp32s3" runtime="blocking" />
+<project name="bad" chip="esp32c2" runtime="blocking" />
 # peripherals
 # devices
 # services
@@ -12,7 +12,7 @@ test "formats diagnostics with line, column, excerpt, and remediation" {
     let diags = outcome.diagnostics
     assert diags.len() > 0
     let text = format_diagnostics("bad.espf.txt", src, project.spans, diags)
-    assert text.contains("bad.espf.txt:2:1: error [UnknownChip]: chip 'esp32s3' is not in the chip catalog")
+    assert text.contains("bad.espf.txt:2:1: error [UnknownChip]: chip 'esp32c2' is not in the chip catalog")
     assert text.contains("  [UnknownChip]") == false
     assert text.contains("  help: set chip to a chip from the chip catalog")
     assert text.contains("\n  ^\n")

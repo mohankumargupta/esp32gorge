@@ -39,6 +39,9 @@ pub struct SystemPolicy {
     pub panic: PanicHandler,
     pub alloc: bool,
     pub hal_unstable: bool,
+    pub psram: bool,
+    pub psram_size_mb: u8,
+    pub psram_mode: str,
 }
 
 @derive(Copy, std.Eq, std.Show)

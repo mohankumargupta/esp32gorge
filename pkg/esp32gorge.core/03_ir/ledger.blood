@@ -43,6 +43,8 @@ pub enum ResolveErrorKind {
     WifiRequiresAlloc,
     Adc2WifiConflict,
     NtpRequiresWifi,
+    PsramRequiresAlloc,
+    PsramUnsupported,
 }
 
 @derive(std.Eq, std.Show)

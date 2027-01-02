@@ -51,6 +51,11 @@ pub fn default_cargo_deps(policy: esp32gorge.core.SystemPolicy) -> Vec<CargoDep>
     if policy.runtime == esp32gorge.core.ExecutionModel.Async {
         deps.push(CargoDep { name: "static_cell", version: "2.1.1", features: [] })
     }
+    if policy.psram {
+        let alloc_features: Vec<str> = []
+        alloc_features.push(policy.chip.clone())
+        deps.push(CargoDep { name: "esp-alloc", version: "0.12.0", features: alloc_features })
+    }
     deps
 }
 

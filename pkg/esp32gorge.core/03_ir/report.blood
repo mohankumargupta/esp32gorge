@@ -28,7 +28,7 @@ fn excerpt(source: str, line: u64, column: u64) -> str {
 
 pub fn remediation(kind: ResolveErrorKind) -> str {
     match kind {
-        ResolveErrorKind.UnknownChip => "set chip to a chip from the chip catalog (esp32c3 or esp32c6)",
+        ResolveErrorKind.UnknownChip => "set chip to a chip from the chip catalog (esp32c3, esp32c6, or esp32s3)",
         ResolveErrorKind.PinOutOfRange => "use a gpio number that exists on the target chip",
         ResolveErrorKind.PinFlashReserved => "choose a pin that is not reserved for flash",
         ResolveErrorKind.PinPsramReserved => "choose a pin that is not reserved for PSRAM",
@@ -60,6 +60,8 @@ pub fn remediation(kind: ResolveErrorKind) -> str {
         ResolveErrorKind.WifiRequiresAlloc => "add <memory alloc=\"true\" /> for Wi-Fi, or remove <wifi>",
         ResolveErrorKind.Adc2WifiConflict => "use an ADC1 pin or remove <wifi>; ADC2 is reserved by Wi-Fi",
         ResolveErrorKind.NtpRequiresWifi => "declare a valid <wifi> in # peripherals with runtime=\"async\" and <memory alloc=\"true\" />",
+        ResolveErrorKind.PsramRequiresAlloc => "add <memory alloc=\"true\" /> with psram=\"true\", or remove psram",
+        ResolveErrorKind.PsramUnsupported => "enable PSRAM on a chip that supports it, such as esp32s3",
     }
 }
 

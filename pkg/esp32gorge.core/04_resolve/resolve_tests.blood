@@ -40,6 +40,9 @@ test "resolves conservative policy defaults" {
     assert ir.policy.panic == PanicHandler.Backtrace
     assert ir.policy.alloc == false
     assert ir.policy.hal_unstable == false
+    assert ir.policy.psram == false
+    assert ir.policy.psram_size_mb == 0u8
+    assert ir.policy.psram_mode == ""
     assert ir.components.len() == 0
     assert ir.exports.len() == 0
 }
@@ -97,7 +100,7 @@ test "rejects unknown runtime" {
 
 test "rejects unknown chip and unknown policy values" {
     let src = r#"# esp32gorge
-<project name="bad" chip="esp32s3" runtime="blocking" />
+<project name="bad" chip="esp32c2" runtime="blocking" />
 <console output="serial" />
 <logger format="verbose" />
 <panic handler="reset" />
@@ -1008,4 +1011,63 @@ test "reports onewire pin and ds18b20 bus errors" {
     assert diag_has(diags, ResolveErrorKind.InvalidValue)
     assert diag_has(diags, ResolveErrorKind.UnknownBus)
     assert ir.components.len() == 1
+}
+
+test "resolves psram policy on esp32s3" {
+    let src = r#"# esp32gorge
+<project name="psram" chip="esp32s3" runtime="blocking" />
+<memory alloc="true" psram="true" psram_size="8MB" psram_mode="octal" />
+# peripherals
+# devices
+# services
+"#
+    let outcome = resolve_source(src, SubstitutionMap.new())?
+    let ir = outcome.0
+    let diags = outcome.1
+    assert diags.len() == 0
+    assert ir.policy.psram == true
+    assert ir.policy.psram_size_mb == 8u8
+    assert ir.policy.psram_mode == "octal"
+}
+
+test "rejects psram without alloc, on unsupported chip, and with bad values" {
+    let no_alloc = r#"# esp32gorge
+<project name="psram_bad" chip="esp32s3" runtime="blocking" />
+<memory alloc="false" psram="true" />
+# peripherals
+# devices
+# services
+"#
+    let outcome = resolve_source(no_alloc, SubstitutionMap.new())?
+    assert diag_has(outcome.1, ResolveErrorKind.PsramRequiresAlloc)
+
+    let unsupported = r#"# esp32gorge
+<project name="psram_bad" chip="esp32c3" runtime="blocking" />
+<memory alloc="true" psram="true" />
+# peripherals
+# devices
+# services
+"#
+    let outcome2 = resolve_source(unsupported, SubstitutionMap.new())?
+    assert diag_has(outcome2.1, ResolveErrorKind.PsramUnsupported)
+
+    let bad_values = r#"# esp32gorge
+<project name="psram_bad" chip="esp32s3" runtime="blocking" />
+<memory alloc="true" psram="yes" psram_size="3MB" psram_mode="wide" />
+# peripherals
+# devices
+# services
+"#
+    let outcome3 = resolve_source(bad_values, SubstitutionMap.new())?
+    assert diag_has(outcome3.1, ResolveErrorKind.InvalidValue)
+
+    let no_psram = r#"# esp32gorge
+<project name="psram_bad" chip="esp32s3" runtime="blocking" />
+<memory alloc="true" psram_size="8MB" />
+# peripherals
+# devices
+# services
+"#
+    let outcome4 = resolve_source(no_psram, SubstitutionMap.new())?
+    assert diag_has(outcome4.1, ResolveErrorKind.InvalidValue)
 }

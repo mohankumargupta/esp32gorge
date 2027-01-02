@@ -48,6 +48,7 @@ pub struct ChipCapabilities {
     pub ledc_timers: u8,
     pub ledc_channels: u8,
     pub rmt_channels: u8,
+    pub supports_psram: bool,
 }
 
 pub const CHIPS: Vec<str> = [
@@ -94,6 +95,7 @@ const CHIP_CAPABILITIES: Vec<ChipCapabilities> = [
         ledc_timers: {{ caps.ledc_timers }},
         ledc_channels: {{ caps.ledc_channels }},
         rmt_channels: {{ caps.rmt_channels }},
+        supports_psram: {% if caps.supports_psram is defined and caps.supports_psram %}true{% else %}false{% endif %},
     },
 {% endif %}
 {% endfor %}

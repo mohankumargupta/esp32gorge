@@ -11,3 +11,7 @@ runner = "espflash flash --monitor --chip esp32c3"
 [targets.esp32c6]
 triple = "riscv32imac-unknown-none-elf"
 runner = "espflash flash --monitor --chip esp32c6"
+
+[targets.esp32s3]
+triple = "xtensa-esp32s3-none-elf"
+runner = "espflash flash --monitor --chip esp32s3"

@@ -21,6 +21,7 @@ available = [
 # - strapping_pins: boot strapping pins (usable, but affect boot mode)
 # - reserved_pins: pins reserved for the integrated SPI flash
 # - psram_pins: pins reserved when PSRAM is enabled
+# - supports_psram: whether the chip can drive external PSRAM (default false)
 # - adc1_pins / adc2_pins: pin -> ADC channel map
 # - rtc_pins: pins usable while the CPU is off (RTC domain)
 # - peripheral_blocks: concrete peripheral instances (launch a block by kind and index)
@@ -84,6 +85,55 @@ peripheral_blocks = [
     { kind = "uart", index = 1 },
     { kind = "i2c", index = 0 },
     { kind = "spi", index = 2 },
+    { kind = "ledc", index = 0 },
+    { kind = "dma", index = 0 },
+    { kind = "dma", index = 1 },
+    { kind = "dma", index = 2 },
+]
+
+[chip_capabilities.esp32s3]
+gpio_pins = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48]
+input_only_pins = []
+strapping_pins = [0, 3, 45, 46]
+reserved_pins = [26, 27, 28, 29, 30, 31, 32]
+psram_pins = [33, 34, 35, 36, 37]
+supports_psram = true
+adc1_pins = [
+    { pin = 1, channel = 0 },
+    { pin = 2, channel = 1 },
+    { pin = 3, channel = 2 },
+    { pin = 4, channel = 3 },
+    { pin = 5, channel = 4 },
+    { pin = 6, channel = 5 },
+    { pin = 7, channel = 6 },
+    { pin = 8, channel = 7 },
+    { pin = 9, channel = 8 },
+    { pin = 10, channel = 9 },
+]
+adc2_pins = [
+    { pin = 11, channel = 0 },
+    { pin = 12, channel = 1 },
+    { pin = 13, channel = 2 },
+    { pin = 14, channel = 3 },
+    { pin = 15, channel = 4 },
+    { pin = 16, channel = 5 },
+    { pin = 17, channel = 6 },
+    { pin = 18, channel = 7 },
+    { pin = 19, channel = 8 },
+    { pin = 20, channel = 9 },
+]
+rtc_pins = []
+ledc_timers = 4
+ledc_channels = 8
+rmt_channels = 4
+peripheral_blocks = [
+    { kind = "uart", index = 0 },
+    { kind = "uart", index = 1 },
+    { kind = "uart", index = 2 },
+    { kind = "i2c", index = 0 },
+    { kind = "i2c", index = 1 },
+    { kind = "spi", index = 2 },
+    { kind = "spi", index = 3 },
     { kind = "ledc", index = 0 },
     { kind = "dma", index = 0 },
     { kind = "dma", index = 1 },

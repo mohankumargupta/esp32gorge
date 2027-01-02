@@ -164,5 +164,6 @@ test "rejects a split that exceeds LEDC resources and an unknown chip" {
         assert diags[0].span == span(51)
     }
     ledger_store_release(move store)
-    assert ChipBoard.new("esp32s3").is_none()
+    assert ChipBoard.new("esp32c2").is_none()
+    assert ChipBoard.new("esp32s3").is_some()
 }
